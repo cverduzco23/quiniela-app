@@ -110,6 +110,10 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    function porcentajeTemporadaValido(porcentaje) {
+      return porcentaje is int && porcentaje >= 0 && porcentaje <= 99;
+    }
+
     // quinielas/
     match /quinielas/{quinielaId} {
 
@@ -132,6 +136,11 @@ service cloud.firestore {
           );
       }
 
+      function usaCodigoReservadoSorteo() {
+        return request.resource.data.get('codigoAccesoLower', '').matches('lig-[a-hj-np-z2-9]{6}') ||
+          request.resource.data.get('codigoAcceso', '').matches('LIG-[A-HJ-NP-Z2-9]{6}');
+      }
+
       // Un organizador normal solo puede vincular una quiniela a una temporada
       // propia. `null` o ausencia del campo significa "sin temporada". El super
       // admin omite esta validación en los allow de abajo para poder organizar
@@ -141,10 +150,21 @@ service cloud.firestore {
           request.resource.data.temporadaId == null ||
           (
             request.resource.data.temporadaId is string &&
-            exists(/databases/$(database)/documents/temporadas/$(request.resource.data.temporadaId)) &&
-            get(/databases/$(database)/documents/temporadas/$(request.resource.data.temporadaId))
+            getAfter(/databases/$(database)/documents/temporadas/$(request.resource.data.temporadaId))
               .data.ownerUid == request.auth.uid
           );
+      }
+
+      function repartoQuinielaValido() {
+        let porcentaje = request.resource.data.get('porcentajeTemporada', 0);
+        let temporadaId = request.resource.data.get('temporadaId', null);
+        return porcentajeTemporadaValido(porcentaje) && (
+          temporadaId == null ? porcentaje == 0 :
+          temporadaId is string &&
+            getAfter(/databases/$(database)/documents/temporadas/$(temporadaId)).data.get('cerradaEn', null) == null &&
+            porcentaje == getAfter(/databases/$(database)/documents/temporadas/$(temporadaId))
+              .data.get('porcentajeTemporada', 0)
+        );
       }
 
       // Lectura pública: necesaria para que el home, predicciones y ranking
@@ -158,7 +178,7 @@ service cloud.firestore {
       // el incremento +1 de su contador quinielasCreadas. Como dos docs no
       // pueden compartir ID, es imposible colar más de una quiniela por
       // incremento (ni con batches manipulados desde la consola).
-      allow create: if identidadQuinielaValida() && isSignedIn() &&
+      allow create: if identidadQuinielaValida() && !usaCodigoReservadoSorteo() && isSignedIn() && repartoQuinielaValido() &&
         (
           isSuperAdmin() ||
           (
@@ -186,7 +206,19 @@ service cloud.firestore {
       // del super admin: sin esto, cualquier organizador podría autopublicarse
       // en la portada) y `ownerUid` (la quiniela no se transfiere; congela el
       // vínculo con la cuota del contador).
-      allow update: if identidadQuinielaValida() && (
+      allow update: if identidadQuinielaValida() &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['codigoAcceso', 'codigoAccesoLower']) ||
+          !usaCodigoReservadoSorteo()) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['porcentajeTemporada']) &&
+        (resource.data.get('porcentajeTemporada', 0) == 0 ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['temporadaId'])) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['temporadaId']) ||
+          request.resource.data.get('temporadaId', null) == null ||
+          (request.resource.data.temporadaId is string &&
+            getAfter(/databases/$(database)/documents/temporadas/$(request.resource.data.temporadaId))
+              .data.get('cerradaEn', null) == null)
+        ) && (
         isSuperAdmin() || (
           isSignedIn() && resource.data.ownerUid == request.auth.uid &&
           !request.resource.data.diff(resource.data).affectedKeys()
@@ -336,22 +368,44 @@ service cloud.firestore {
 
       allow create: if isSignedIn() && (isSuperAdmin() || adminActivo()) &&
         request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'nombre', 'ownerUid', 'creada', 'tabla', 'jornadas', 'jornadasJugadas',
+          'totalQuinielas', 'porcentajeTemporada'
+        ]) &&
+        porcentajeTemporadaValido(request.resource.data.get('porcentajeTemporada', 0)) &&
         request.resource.data.nombre is string &&
         request.resource.data.nombre.trim() == request.resource.data.nombre &&
         request.resource.data.nombre.size() >= 2 &&
         request.resource.data.nombre.size() <= 60;
 
-      // Solo renombrar: el resto de los campos son de la Cloud Function.
+      // Los porcentajes nuevos solo se copian al crear otra quiniela.
       allow update: if
         (isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid)) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'porcentajeTemporada']) &&
+        (resource.data.get('cerradaEn', null) == null ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['porcentajeTemporada'])) &&
+        porcentajeTemporadaValido(request.resource.data.get('porcentajeTemporada', 0)) &&
         request.resource.data.nombre is string &&
         request.resource.data.nombre.trim() == request.resource.data.nombre &&
         request.resource.data.nombre.size() >= 2 &&
         request.resource.data.nombre.size() <= 60;
 
-      allow delete: if isSuperAdmin() ||
+      // La Cloud Function verifica que no queden quinielas vinculadas.
+      allow delete: if false;
+    }
+
+    match /sorteosLiguilla/{sorteoId} {
+      allow get: if resource.data.estado == 'publicado' ||
         (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      // Todas las escrituras pasan por la transacción que protege el sorteo.
+      allow write: if false;
+    }
+
+    match /codigosSorteoLiguilla/{codigo} {
+      // El índice contiene solo el ID del sorteo y se crea al publicarlo.
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // Un pick individual: mapa {local, visitante} con marcadores cortos (strings

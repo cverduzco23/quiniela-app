@@ -12,6 +12,7 @@ export function leerMisQuinielasGuardadas() {
       .filter(q => q && typeof q.id === 'string')
       .map(q => ({
         id: q.id,
+        ...(q.tipo === 'sorteo' ? { tipo: 'sorteo' } : {}),
         codigoAcceso: typeof q.codigoAcceso === 'string' ? q.codigoAcceso : '',
         nombre: typeof q.nombre === 'string' ? q.nombre : '',
         ultimaVisita: typeof q.ultimaVisita === 'number' ? q.ultimaVisita : 0,
@@ -22,13 +23,14 @@ export function leerMisQuinielasGuardadas() {
   }
 }
 
-export function recordarMiQuiniela({ id, codigoAcceso = '', nombre = '' }) {
+export function recordarMiQuiniela({ id, codigoAcceso = '', nombre = '', tipo }) {
   if (!id) return
   try {
-    const existentes = leerMisQuinielasGuardadas().filter(q => q.id !== id)
+    const existentes = leerMisQuinielasGuardadas().filter(q => q.id !== id || q.tipo !== tipo)
     const siguiente = [
       {
         id,
+        ...(tipo === 'sorteo' ? { tipo } : {}),
         codigoAcceso,
         nombre,
         ultimaVisita: Date.now(),
@@ -36,7 +38,7 @@ export function recordarMiQuiniela({ id, codigoAcceso = '', nombre = '' }) {
       ...existentes,
     ].slice(0, MAX_RECIENTES)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(siguiente))
-    if (codigoAcceso) localStorage.setItem(`quiniela-${id}-acceso`, codigoAcceso)
+    if (codigoAcceso && tipo !== 'sorteo') localStorage.setItem(`quiniela-${id}-acceso`, codigoAcceso)
   } catch {
     /* localStorage no disponible */
   }
@@ -107,7 +109,7 @@ export function nombrePreferidoEnDispositivo(quinielaIdsTemporada = []) {
         if (match?.[1]) idsConEnvio.push(match[1])
       }
     }
-    const idsRecientes = leerMisQuinielasGuardadas().map(q => q.id)
+    const idsRecientes = leerMisQuinielasGuardadas().filter(q => q.tipo !== 'sorteo').map(q => q.id)
     return elegirNombreMasUsado([...new Set([...idsConEnvio, ...idsRecientes])])
   } catch {
     return null
@@ -132,12 +134,29 @@ export function asignarAliasQuiniela(id, nombre) {
 // usuario vuelve a entrar con el código, su posición real sigue intacta.
 // Solo quien nunca envió (y por eso dependía del alias) tendrá que elegir
 // su nombre de nuevo.
-export function olvidarMiQuiniela(id) {
+export function olvidarMiQuiniela(id, tipo) {
   if (!id) return
   try {
-    const restantes = leerMisQuinielasGuardadas().filter(q => q.id !== id)
+    const restantes = leerMisQuinielasGuardadas().filter(q => q.id !== id || q.tipo !== tipo)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(restantes))
-    localStorage.removeItem(`quiniela-${id}-alias`)
+    localStorage.removeItem(tipo === 'sorteo' ? `sorteo-${id}-equipo` : `quiniela-${id}-alias`)
+  } catch {
+    /* localStorage no disponible */
+  }
+}
+
+export function miEquipoSorteo(id) {
+  try {
+    return localStorage.getItem(`sorteo-${id}-equipo`) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function recordarEquipoSorteo(id, equipoId) {
+  try {
+    if (equipoId) localStorage.setItem(`sorteo-${id}-equipo`, equipoId)
+    else localStorage.removeItem(`sorteo-${id}-equipo`)
   } catch {
     /* localStorage no disponible */
   }

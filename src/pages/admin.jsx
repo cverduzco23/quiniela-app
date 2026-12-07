@@ -1,7 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { collection, addDoc, doc, updateDoc, getDoc, getDocs, deleteDoc, query, orderBy, where, setDoc, serverTimestamp, writeBatch, increment, getCountFromServer, runTransaction } from 'firebase/firestore'
+import { Link } from 'react-router-dom'
+import { codigoReservadoParaSorteo } from '../../functions/codigoSorteo.js'
+import { LIGAS_ESPN } from '../utils/ligasESPN.js'
+import { collection, addDoc, doc, updateDoc, getDoc, getDocs, deleteDoc, query, orderBy, where, setDoc, serverTimestamp, getCountFromServer, runTransaction, onSnapshot, limit } from 'firebase/firestore'
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, updatePassword, createUserWithEmailAndPassword, sendEmailVerification, reload, updateProfile, deleteUser } from 'firebase/auth'
-import { db, auth, crearUsuarioAislado, generarPasswordTemporal } from '../firebase'
+import { httpsCallable } from 'firebase/functions'
+import { db, auth, functions, crearUsuarioAislado, generarPasswordTemporal } from '../firebase'
 import { CambioPassword } from '../components/CambioPassword'
 import { useDialog } from '../components/Dialogs'
 import { ComoFunciona } from '../components/ComoFunciona'
@@ -18,6 +22,7 @@ import { detectarSimilares } from '../utils/duplicados'
 import { leerDias, leerQuiniela, leerGlobal, estaExcluido, marcarExcluido } from '../utils/analytics'
 import { clasificarEstadoNoFinalESPN, findEventByTeamsAndDate, fetchEventosScoreboard } from '../utils/espn'
 import { EmojiPicker } from '../components/EmojiPicker'
+import { AdminCustomSelect } from '../components/AdminCustomSelect'
 import { FechaHoraPicker } from '../components/FechaHoraPicker'
 import { NotificationBell } from '../components/NotificationBell'
 import { HistorialResultados } from '../components/HistorialResultados'
@@ -75,47 +80,7 @@ function limitarNombreQuiniela(value) {
 // partidos cuando están en temporada; fuera de temporada el buscador sale vacío
 // (es esperado, no es un error). Orden: lo más seguido por la afición mexicana
 // primero (Liga MX, El Tri y torneos donde juegan clubes/selección de México).
-const LIGAS = [
-  // México y selección nacional (El Tri)
-  { id: 'mex.1',                 nombre: '🇲🇽 Liga MX' },
-  { id: 'mex.2',                 nombre: '🇲🇽 Liga de Expansión MX' },
-  { id: 'mex.campeon',           nombre: '🇲🇽 Campeón de Campeones' },
-  { id: 'fifa.world',            nombre: '🌍 Mundial 2026' },
-  { id: 'fifa.worldq.concacaf',  nombre: '🎟️ Eliminatorias CONCACAF' },
-  { id: 'concacaf.gold',         nombre: '🏆 Copa Oro' },
-  { id: 'concacaf.nations.league', nombre: '🌎 CONCACAF Nations League' },
-  { id: 'conmebol.america',      nombre: '🌎 Copa América' },
-  // Torneos de clubes (Liga MX cruzando fronteras)
-  { id: 'concacaf.leagues.cup',  nombre: '🤝 Leagues Cup (Liga MX vs MLS)' },
-  { id: 'concacaf.champions',    nombre: '🌎 CONCACAF Champions Cup' },
-  { id: 'fifa.cwc',              nombre: '🏟️ Mundial de Clubes' },
-  { id: 'conmebol.libertadores', nombre: '🏆 Copa Libertadores' },
-  { id: 'conmebol.sudamericana', nombre: '🥈 Copa Sudamericana' },
-  // Europa: clubes
-  { id: 'uefa.champions',        nombre: '⭐ Champions League' },
-  { id: 'uefa.europa',           nombre: '🟠 Europa League' },
-  { id: 'uefa.europa.conf',      nombre: '🟢 Conference League' },
-  // Europa: selecciones
-  { id: 'uefa.euro',             nombre: '🇪🇺 Eurocopa' },
-  { id: 'uefa.nations',          nombre: '🇪🇺 UEFA Nations League' },
-  // Ligas nacionales
-  { id: 'eng.1',                 nombre: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League' },
-  { id: 'esp.1',                 nombre: '🇪🇸 La Liga' },
-  { id: 'ita.1',                 nombre: '🇮🇹 Serie A' },
-  { id: 'ger.1',                 nombre: '🇩🇪 Bundesliga' },
-  { id: 'fra.1',                 nombre: '🇫🇷 Ligue 1' },
-  { id: 'ned.1',                 nombre: '🇳🇱 Eredivisie' },
-  { id: 'por.1',                 nombre: '🇵🇹 Primeira Liga' },
-  { id: 'usa.1',                 nombre: '🇺🇸 MLS' },
-  { id: 'bra.1',                 nombre: '🇧🇷 Brasileirão' },
-  { id: 'arg.1',                 nombre: '🇦🇷 Liga Argentina' },
-  // Copas nacionales
-  { id: 'eng.fa',                nombre: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 FA Cup' },
-  { id: 'esp.copa_del_rey',      nombre: '🇪🇸 Copa del Rey' },
-  // Otros
-  { id: 'fifa.friendly',         nombre: '🌐 Amistosos Internacionales' },
-]
-const OPCIONES_LIGA = LIGAS.map(liga => ({ value: liga.id, label: liga.nombre }))
+const OPCIONES_LIGA = LIGAS_ESPN.map(liga => ({ value: liga.id, label: liga.nombre }))
 
 // Código de acceso legible y autogenerado (sin caracteres ambiguos: 0/O, 1/I).
 // 6 caracteres sobre un alfabeto de 32 = ~1,000 millones de combinaciones:
@@ -329,96 +294,93 @@ function AdminIcon({ name, size = 14, style, strokeWidth = 2 }) {
   return <svg {...common}><circle cx="12" cy="12" r="9" /></svg>
 }
 
-function AdminCustomSelect({ id, value, onChange, opciones, placeholder = 'Selecciona una opción…' }) {
-  const [abierto, setAbierto] = useState(false)
-  const rootRef = useRef(null)
-  const triggerRef = useRef(null)
-  const optionRefs = useRef([])
-  const seleccionada = opciones.find(opcion => opcion.value === value) ?? { value: '', label: placeholder, placeholder: true }
+function TemporadaSelect({ id, value, onChange, temporadas = [] }) {
+  const opciones = useMemo(() => [
+    { value: '', label: 'Sin temporada' },
+    ...temporadas.map(t => ({ value: t.id, label: t.cerradaEn ? `${t.nombre} · Cerrada` : t.nombre, disabled: !!t.cerradaEn })),
+    { value: '__nueva__', label: 'Crear temporada nueva', nueva: true },
+  ], [temporadas])
+  return <AdminCustomSelect id={id} value={value} onChange={onChange} opciones={opciones} />
+}
 
-  useEffect(() => {
-    if (!abierto) return undefined
-    const cerrarFuera = event => {
-      if (!rootRef.current?.contains(event.target)) setAbierto(false)
-    }
-    document.addEventListener('pointerdown', cerrarFuera)
-    optionRefs.current[Math.max(0, opciones.findIndex(opcion => opcion.value === seleccionada.value))]?.focus()
-    return () => document.removeEventListener('pointerdown', cerrarFuera)
-  }, [abierto, opciones, seleccionada.value])
-
-  const moverFoco = (direccion) => {
-    const actual = optionRefs.current.findIndex(elemento => elemento === document.activeElement)
-    const siguiente = Math.min(opciones.length - 1, Math.max(0, actual + direccion))
-    optionRefs.current[siguiente]?.focus()
-  }
-
-  const onMenuKeyDown = event => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); moverFoco(1) }
-    if (event.key === 'ArrowUp') { event.preventDefault(); moverFoco(-1) }
-    if (event.key === 'Home') { event.preventDefault(); optionRefs.current[0]?.focus() }
-    if (event.key === 'End') { event.preventDefault(); optionRefs.current[opciones.length - 1]?.focus() }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      setAbierto(false)
-      triggerRef.current?.focus()
-    }
-  }
-
+function PanelTemporada({ abierto, children }) {
   return (
-    <div className={`admin-custom-select${abierto ? ' is-open' : ''}`} ref={rootRef}>
-      <button
-        id={id}
-        ref={triggerRef}
-        type="button"
-        className={`admin-custom-select-trigger${seleccionada.placeholder ? ' is-placeholder' : ''}`}
-        aria-haspopup="listbox"
-        aria-expanded={abierto}
-        aria-controls={`${id}-options`}
-        onClick={() => setAbierto(valor => !valor)}
-        onKeyDown={event => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault()
-            setAbierto(true)
-          }
-          if (event.key === 'Escape') setAbierto(false)
-        }}
-      >
-        <span>{seleccionada.label}</span>
-        <AdminIcon name="chevron-down" size={16} />
-      </button>
-      {abierto && (
-        <div id={`${id}-options`} className="admin-custom-select-menu" role="listbox" aria-labelledby={id} onKeyDown={onMenuKeyDown}>
-          {opciones.map((opcion, index) => (
-            <button
-              key={opcion.value || '__sin_temporada__'}
-              ref={elemento => { optionRefs.current[index] = elemento }}
-              type="button"
-              role="option"
-              aria-selected={opcion.value === seleccionada.value}
-              className={`admin-custom-select-option${opcion.nueva ? ' is-new' : ''}`}
-              onClick={() => {
-                onChange(opcion.value)
-                setAbierto(false)
-                triggerRef.current?.focus()
-              }}
-            >
-              <span>{opcion.nueva ? '+ ' : ''}{opcion.label}</span>
-              {opcion.value === seleccionada.value && <AdminIcon name="check" size={15} />}
-            </button>
-          ))}
-        </div>
-      )}
+    <div className={`app-collapsible-panel${abierto ? ' is-open' : ''}`} inert={!abierto}>
+      <div>{children}</div>
     </div>
   )
 }
 
-function TemporadaSelect({ id, value, onChange, temporadas = [] }) {
-  const opciones = useMemo(() => [
-    { value: '', label: 'Sin temporada' },
-    ...temporadas.map(t => ({ value: t.id, label: t.nombre })),
-    { value: '__nueva__', label: 'Crear temporada nueva', nueva: true },
-  ], [temporadas])
-  return <AdminCustomSelect id={id} value={value} onChange={onChange} opciones={opciones} />
+function PorcentajeTemporadaInput({ id, value, onChange }) {
+  return (
+    <div className="admin-season-field">
+      <label htmlFor={id} className="admin-new-field-label">Cuotas para la temporada</label>
+      <div className="admin-season-percentage">
+        <input id={id} type="number" min="0" max="99" step="1" value={value}
+          aria-describedby={`${id}-reparto`} onChange={e => onChange(e.target.value)} />
+        <span aria-hidden="true">%</span>
+      </div>
+    </div>
+  )
+}
+
+function RepartoTemporada({ id, value }) {
+  const porcentaje = Number(value)
+  const valido = value !== '' && Number.isInteger(porcentaje) && porcentaje >= 0 && porcentaje <= 99
+  return (
+    <p className="admin-season-split" id={`${id}-reparto`}>
+      {valido ? (
+        <>
+          <span><strong>{100 - porcentaje}%</strong> para la jornada</span>
+          <span><strong>{porcentaje}%</strong> para la temporada</span>
+        </>
+      ) : 'Escribe un porcentaje entero entre 0 y 99.'}
+    </p>
+  )
+}
+
+function CamposTemporadaNueva({ id, abierto, nombre, onNombre, porcentaje, onPorcentaje }) {
+  const porcentajeId = `${id}-porcentaje`
+  return (
+    <PanelTemporada abierto={abierto}>
+      <div className="admin-season-panel">
+        <div className="admin-season-fields">
+          <div className="admin-season-field">
+            <label htmlFor={`${id}-nombre`} className="admin-new-field-label">Nombre de la temporada</label>
+            <input id={`${id}-nombre`} type="text" placeholder="Ej. Clausura 2027" value={nombre}
+              maxLength={60} onChange={e => onNombre(e.target.value)} />
+          </div>
+          <PorcentajeTemporadaInput id={porcentajeId} value={porcentaje} onChange={onPorcentaje} />
+        </div>
+        <RepartoTemporada id={porcentajeId} value={porcentaje} />
+      </div>
+    </PanelTemporada>
+  )
+}
+
+function validarPorcentajeTemporada(valor) {
+  const porcentaje = Number(valor)
+  if (valor === '' || !Number.isInteger(porcentaje) || porcentaje < 0 || porcentaje > 99) {
+    throw Object.assign(new Error('Porcentaje inválido'), { code: 'app/temporada-porcentaje' })
+  }
+  return porcentaje
+}
+
+function datosTemporada(nombre, porcentaje) {
+  const limpio = nombre.trim()
+  if (limpio.length < 2 || limpio.length > 60) {
+    throw Object.assign(new Error('Nombre inválido'), { code: 'app/temporada-nombre' })
+  }
+  return {
+    nombre: limpio,
+    porcentajeTemporada: validarPorcentajeTemporada(porcentaje),
+    ownerUid: auth.currentUser.uid,
+    creada: new Date().toISOString(),
+    tabla: [],
+    jornadas: [],
+    jornadasJugadas: 0,
+    totalQuinielas: 0,
+  }
 }
 
 function AdminAuthIntro() {
@@ -1529,6 +1491,12 @@ export default function Admin() {
   const [temporadas, setTemporadas] = useState([])
   const [temporadaSel, setTemporadaSel] = useState('')
   const [temporadaNueva, setTemporadaNueva] = useState('')
+  const [porcentajeTemporadaNueva, setPorcentajeTemporadaNueva] = useState('20')
+  const [porcentajeEditTemporadaNueva, setPorcentajeEditTemporadaNueva] = useState('20')
+  const [edicionReparto, setEdicionReparto] = useState(null)
+  const [guardandoReparto, setGuardandoReparto] = useState(false)
+  const [estadoTemporada, setEstadoTemporada] = useState(null)
+  const [eliminandoTemporada, setEliminandoTemporada] = useState(false)
   const [editTemporadaSel, setEditTemporadaSel] = useState('')
   const [editTemporadaNueva, setEditTemporadaNueva] = useState('')
 
@@ -1548,28 +1516,166 @@ export default function Admin() {
     return () => { vivo = false }
   }, [miUid])
 
-  // Resuelve el temporadaId a guardar en una quiniela: null (sin temporada),
-  // un id existente, o crea la temporada nueva y devuelve su id.
-  const resolverTemporada = async (sel, nombreNuevo) => {
-    if (!sel) return null
-    if (sel !== '__nueva__') return sel
-    const limpio = String(nombreNuevo ?? '').trim()
-    if (limpio.length < 2 || limpio.length > 60) {
-      throw Object.assign(new Error('nombre-temporada'), { code: 'app/temporada-nombre' })
-    }
-    const ref = await addDoc(collection(db, 'temporadas'), {
-      nombre: limpio,
-      ownerUid: auth.currentUser?.uid ?? null,
-      creada: new Date().toISOString(),
-      tabla: [],
-      jornadas: [],
-      jornadasJugadas: 0,
-      totalQuinielas: 0,
+  const [cerrandoTemporada, setCerrandoTemporada] = useState(false)
+  const temporadaEnVista = vista === 'nueva' ? temporadaSel
+    : vista === 'gestionar' && tab === 'editar' ? editTemporadaSel : null
+  const temporadaEnEdicion = edicionReparto?.id === temporadaEnVista ? temporadaEnVista : null
+  useEffect(() => {
+    if (!temporadaEnEdicion) return undefined
+    const vinculadas = query(collection(db, 'quinielas'), where('temporadaId', '==', temporadaEnEdicion), limit(1))
+    return onSnapshot(vinculadas, { includeMetadataChanges: true }, snap => {
+      if (snap.metadata.fromCache) return
+      setEstadoTemporada({ id: temporadaEnEdicion, vacia: snap.empty })
+    }, () => {
+      setEstadoTemporada({ id: temporadaEnEdicion, error: true })
     })
-    setTemporadas(prev => [...prev, { id: ref.id, nombre: limpio, ownerUid: auth.currentUser?.uid ?? null }]
-      .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')))
-    return ref.id
+  }, [temporadaEnEdicion])
+
+  const eliminarTemporada = async temporada => {
+    if (eliminandoTemporada) return
+    setEliminandoTemporada(true)
+    try {
+      const aceptado = await confirmar(`¿Eliminar «${temporada.nombre}»? Esta acción no se puede deshacer.`, {
+        titulo: 'Eliminar temporada', confirmar: 'Eliminar temporada', peligro: true,
+      })
+      if (!aceptado) return
+      await httpsCallable(functions, 'eliminarTemporadaVacia')({ temporadaId: temporada.id })
+      setTemporadas(prev => prev.filter(t => t.id !== temporada.id))
+      setTemporadaSel(prev => prev === temporada.id ? '' : prev)
+      setEditTemporadaSel(prev => prev === temporada.id ? '' : prev)
+      setEdicionReparto(null)
+    } catch (e) {
+      alerta(e?.code === 'functions/failed-precondition'
+        ? 'La temporada tiene quinielas vinculadas. Solo se pueden eliminar temporadas vacías.'
+        : 'No se pudo eliminar la temporada. Intenta de nuevo.')
+    } finally {
+      setEliminandoTemporada(false)
+    }
   }
+
+  const cerrarTemporada = async temporada => {
+    if (cerrandoTemporada) return
+    setCerrandoTemporada(true)
+    try {
+      if (!(await confirmar(`¿Cerrar «${temporada.nombre}»? La clasificación y el premio quedarán definitivos. Ya no podrás agregar jornadas a esta temporada.`, {
+        titulo: 'Cerrar temporada', confirmar: 'Cerrar temporada', peligro: true,
+      }))) return
+      const resultado = await httpsCallable(functions, 'cerrarTemporada')({ temporadaId: temporada.id })
+      setTemporadas(prev => prev.map(t => t.id === temporada.id
+        ? { ...t, cerradaEn: resultado.data.cerradaEn }
+        : t))
+      setTemporadaSel(prev => prev === temporada.id ? '' : prev)
+      setEdicionReparto(null)
+      alerta('Temporada cerrada. El resultado definitivo ya se ve en la tabla general.')
+    } catch (e) {
+      alerta(e?.code === 'functions/failed-precondition'
+        ? 'Para cerrar la temporada, debe haber al menos una jornada y todas deben estar finalizadas.'
+        : 'No se pudo cerrar la temporada. Intenta de nuevo.')
+    } finally {
+      setCerrandoTemporada(false)
+    }
+  }
+
+  const agregarTemporadaLocal = (ref, datos) => {
+    setTemporadas(prev => [...prev, { id: ref.id, ...datos }]
+      .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')))
+  }
+
+  const guardarRepartoTemporada = async () => {
+    if (!edicionReparto || guardandoReparto) return
+    const { id, valor } = edicionReparto
+    setGuardandoReparto(true)
+    try {
+      const porcentajeTemporada = validarPorcentajeTemporada(valor)
+      await updateDoc(doc(db, 'temporadas', id), { porcentajeTemporada })
+      setTemporadas(prev => prev.map(t => t.id === id ? { ...t, porcentajeTemporada } : t))
+      setEdicionReparto(null)
+    } catch (e) {
+      alerta(e?.code === 'app/temporada-porcentaje'
+        ? 'Escribe un porcentaje entero entre 0 y 99.'
+        : 'No se pudo guardar el reparto de la temporada.')
+    } finally {
+      setGuardandoReparto(false)
+    }
+  }
+
+  const controlesRepartoTemporada = (id, seleccion) => {
+    const temporada = temporadas.find(t => t.id === seleccion)
+    if (!temporada) return null
+    if (temporada.cerradaEn) return (
+      <p className="admin-new-field-help">
+        Temporada cerrada · <Link to={`/temporada/${temporada.id}`}>Ver resultado definitivo</Link>
+      </p>
+    )
+    const porcentaje = temporada.porcentajeTemporada ?? 0
+    const editando = edicionReparto?.id === seleccion
+    const valor = editando ? edicionReparto.valor : String(porcentaje)
+    const estado = estadoTemporada?.id === seleccion ? estadoTemporada : null
+    const ocupado = guardandoReparto || eliminandoTemporada || cerrandoTemporada
+    return (
+      <>
+        <div className="admin-season-current">
+          <p className="admin-new-field-help">
+            Nuevas quinielas · {100 - porcentaje}% jornada · {porcentaje}% temporada
+          </p>
+          <button type="button" className="admin-season-edit" aria-expanded={editando}
+            aria-controls={`${id}-panel`} disabled={ocupado}
+            onClick={() => {
+              setEstadoTemporada(null)
+              setEdicionReparto(editando ? null : { id: seleccion, valor })
+            }}>
+            <AdminIcon name="settings" /> Configurar temporada
+          </button>
+        </div>
+        <PanelTemporada abierto={editando}>
+          <div className="admin-season-panel" id={`${id}-panel`}>
+            <PorcentajeTemporadaInput id={id} value={valor}
+              onChange={valorNuevo => setEdicionReparto({ id: seleccion, valor: valorNuevo })} />
+            <RepartoTemporada id={id} value={valor} />
+            <p className="admin-new-field-help">El cambio aplica a las quinielas que se creen después.</p>
+            <div className="admin-season-actions">
+              <button type="button" disabled={ocupado} onClick={() => setEdicionReparto(null)}>Cancelar</button>
+              <button type="button" disabled={ocupado} onClick={guardarRepartoTemporada}>
+                {guardandoReparto ? 'Guardando…' : 'Guardar reparto'}
+              </button>
+            </div>
+            <div className="admin-season-removal">
+              {estado?.vacia ? (
+                <button type="button" disabled={ocupado} onClick={() => eliminarTemporada(temporada)}>
+                  <AdminIcon name="trash" /> {eliminandoTemporada ? 'Eliminando…' : 'Eliminar temporada'}
+                </button>
+              ) : estado && !estado.error ? (
+                <button type="button" disabled={ocupado} onClick={() => cerrarTemporada(temporada)}>
+                  <AdminIcon name="trophy" /> {cerrandoTemporada ? 'Cerrando…' : 'Cerrar temporada'}
+                </button>
+              ) : (
+                <p className="admin-new-field-help" role="status">
+                  {estado?.error ? 'No se pudieron consultar las jornadas.' : 'Consultando jornadas…'}
+                </p>
+              )}
+            </div>
+          </div>
+        </PanelTemporada>
+      </>
+    )
+  }
+
+  const renderTemporadaEdicion = id => (
+    <>
+      {quinielaActual.porcentajeTemporada > 0 ? (
+        <p className="admin-new-field-help">
+          {temporadas.find(t => t.id === quinielaActual.temporadaId)?.nombre ?? 'Temporada vinculada'}.
+          Esta quiniela aporta {quinielaActual.porcentajeTemporada}% de las cuotas.
+        </p>
+      ) : (
+        <TemporadaSelect id={id} value={editTemporadaSel} onChange={setEditTemporadaSel} temporadas={temporadas} />
+      )}
+      <CamposTemporadaNueva id={`${id}-nueva`} abierto={editTemporadaSel === '__nueva__'}
+        nombre={editTemporadaNueva} onNombre={setEditTemporadaNueva}
+        porcentaje={porcentajeEditTemporadaNueva} onPorcentaje={setPorcentajeEditTemporadaNueva} />
+      {controlesRepartoTemporada(`${id}-porcentaje`, editTemporadaSel)}
+    </>
+  )
 
   // Resultados
   const [resultados, setResultados]       = useState({})
@@ -1929,6 +2035,7 @@ export default function Admin() {
     setEditChatHabilitado(quinielaActual.chatHabilitado !== false)
     setEditTemporadaSel(quinielaActual.temporadaId ?? '')
     setEditTemporadaNueva('')
+    setPorcentajeEditTemporadaNueva('20')
     setFixtures([]); setSeleccionados([])
     setConteoPredicciones(null)
     getDocs(query(collection(db, 'predicciones'), where('quinielaId', '==', quinielaActual.id)))
@@ -2048,6 +2155,7 @@ export default function Admin() {
       hora:            toLocalISO(f.date),
       espnId:          f.id,
       ligaId,
+      faseESPN:         f.season?.slug ?? '',
     }
   }
 
@@ -2193,7 +2301,10 @@ export default function Admin() {
           `El código "${codigoLimpio}" es muy corto y fácil de adivinar. Te recomendamos uno más largo o el autogenerado. ¿Usarlo de todos modos?`,
           { titulo: 'Código fácil de adivinar', confirmar: 'Usar de todos modos' }
         ))) { setGuardandoEdicion(false); return }
-        const yaExiste = await codigoYaUsado(codigoLimpio.toLowerCase(), quinielaActual.id)
+        const codigoLower = codigoLimpio.toLowerCase()
+        const codigoAnteriorReservado = codigoLower === quinielaActual.codigoAccesoLower &&
+          codigoReservadoParaSorteo(codigoLower)
+        const yaExiste = !codigoAnteriorReservado && await codigoYaUsado(codigoLower, quinielaActual.id)
         if (yaExiste) {
           alerta(`El código "${codigoLimpio}" no está disponible. Prueba con otro (puedes agregar el año, iniciales o un número).`)
           setGuardandoEdicion(false)
@@ -2202,9 +2313,19 @@ export default function Admin() {
       }
       let editTemporadaIdFinal = null
       try {
-        editTemporadaIdFinal = await resolverTemporada(editTemporadaSel, editTemporadaNueva)
-      } catch {
-        alerta('Ponle un nombre a la temporada nueva (entre 2 y 60 caracteres).')
+        if (editTemporadaSel === '__nueva__') {
+          const datos = datosTemporada(editTemporadaNueva, porcentajeEditTemporadaNueva)
+          const ref = await addDoc(collection(db, 'temporadas'), datos)
+          agregarTemporadaLocal(ref, datos)
+          setEditTemporadaSel(ref.id)
+          editTemporadaIdFinal = ref.id
+        } else {
+          editTemporadaIdFinal = editTemporadaSel || null
+        }
+      } catch (e) {
+        alerta(e?.code === 'app/temporada-porcentaje' ? 'Escribe un porcentaje entero entre 0 y 99.'
+          : e?.code === 'app/temporada-nombre' ? 'Ponle un nombre a la temporada nueva (entre 2 y 60 caracteres).'
+          : 'No se pudo crear la temporada.')
         setGuardandoEdicion(false)
         return
       }
@@ -2451,6 +2572,7 @@ export default function Admin() {
   // distintas, porque el buscador en home buscaría por codigoAccesoLower
   // y no sabría cuál retornar.
   const codigoYaUsado = async (codigoLower, excluirId = null) => {
+    if (codigoReservadoParaSorteo(codigoLower)) return true
     if (!codigoLower) return false
     try {
       const snap = await getDocs(query(
@@ -2488,31 +2610,6 @@ export default function Admin() {
     setSuperModulo(null)
     if (!codigoAcceso.trim()) setCodigoAcceso(generarCodigoAcceso())
     setVista('nueva')
-  }
-
-  // Crea la quiniela de un cliente respetando la cuota: las reglas exigen que
-  // la quiniela N se llame "{uid}-{N}" y venga en el MISMO batch que el
-  // incremento +1 del contador quinielasCreadas (así nadie puede saltarse el
-  // límite ni con batches manipulados). El super admin no pasa por aquí.
-  const crearQuinielaConCuota = async (base, reintento = false) => {
-    const adminsRef = doc(db, 'admins', miUid)
-    // Lectura fresca: el ID depende del contador real (pudo crear en otro dispositivo).
-    const snap = await getDoc(adminsRef)
-    const usadas = snap.data()?.quinielasCreadas ?? 0
-    if (usadas >= MAX_QUINIELAS) throw Object.assign(new Error('cuota agotada'), { code: 'app/cuota-agotada' })
-    const qRef = doc(db, 'quinielas', `${miUid}-${usadas + 1}`)
-    const batch = writeBatch(db)
-    batch.set(qRef, base)
-    batch.update(adminsRef, { quinielasCreadas: increment(1) })
-    try {
-      await batch.commit()
-    } catch (e) {
-      // Contador desfasado (otro dispositivo creó en paralelo): un solo reintento con datos frescos.
-      if (!reintento && e?.code === 'permission-denied') return crearQuinielaConCuota(base, true)
-      throw e
-    }
-    setAdminDoc(d => (d ? { ...d, quinielasCreadas: usadas + 1 } : d))
-    return qRef
   }
 
   const guardarNuevaQuiniela = async () => {
@@ -2568,28 +2665,48 @@ export default function Admin() {
           return
         }
       }
-      let temporadaIdFinal = null
-      try {
-        temporadaIdFinal = await resolverTemporada(temporadaSel, temporadaNueva)
-      } catch {
-        alerta('Ponle un nombre a la temporada nueva (entre 2 y 60 caracteres).')
-        setGuardando(false)
-        return
-      }
-      const base = {
-        nombre: nombre.trim(), cierre: cierreTs, partidos,
-        resultados: {}, creada, cerrada: false,
-        ownerUid: auth.currentUser?.uid ?? null,
-        codigoAcceso: codigoLimpio,
-        codigoAccesoLower: codigoLimpio.toLowerCase(),
-        privada: true,
-        temporadaId: temporadaIdFinal,
-        ...premioFields,
-      }
-      const ref = soySuper
-        ? await addDoc(collection(db, 'quinielas'), base)
-        : await crearQuinielaConCuota(base)
-      const nueva = { id: ref.id, ...base }
+      const temporadaNuevaDatos = temporadaSel === '__nueva__'
+        ? datosTemporada(temporadaNueva, porcentajeTemporadaNueva)
+        : null
+      const temporadaRef = temporadaNuevaDatos
+        ? doc(collection(db, 'temporadas'))
+        : temporadaSel ? doc(db, 'temporadas', temporadaSel) : null
+      const adminsRef = soySuper ? null : doc(db, 'admins', miUid)
+      const refSuper = soySuper ? doc(collection(db, 'quinielas')) : null
+
+      const { nueva, usadas } = await runTransaction(db, async tx => {
+        const adminSnap = adminsRef ? await tx.get(adminsRef) : null
+        const usadas = adminSnap?.data()?.quinielasCreadas ?? 0
+        if (adminsRef && usadas >= MAX_QUINIELAS) {
+          throw Object.assign(new Error('Cuota agotada'), { code: 'app/cuota-agotada' })
+        }
+        const temporadaSnap = temporadaRef && !temporadaNuevaDatos ? await tx.get(temporadaRef) : null
+        if (temporadaSnap && !temporadaSnap.exists()) {
+          throw Object.assign(new Error('Temporada inexistente'), { code: 'app/temporada-no-existe' })
+        }
+        const temporada = temporadaNuevaDatos ?? temporadaSnap?.data()
+        if (temporada?.cerradaEn) {
+          throw Object.assign(new Error('Temporada cerrada'), { code: 'app/temporada-cerrada' })
+        }
+        const base = {
+          nombre: nombre.trim(), cierre: cierreTs, partidos,
+          resultados: {}, creada, cerrada: false,
+          ownerUid: auth.currentUser.uid,
+          codigoAcceso: codigoLimpio,
+          codigoAccesoLower: codigoLimpio.toLowerCase(),
+          privada: true,
+          temporadaId: temporadaRef?.id ?? null,
+          porcentajeTemporada: temporada?.porcentajeTemporada ?? 0,
+          ...premioFields,
+        }
+        const ref = refSuper ?? doc(db, 'quinielas', `${miUid}-${usadas + 1}`)
+        if (temporadaNuevaDatos) tx.set(temporadaRef, temporadaNuevaDatos)
+        tx.set(ref, base)
+        if (adminsRef) tx.update(adminsRef, { quinielasCreadas: usadas + 1 })
+        return { nueva: { id: ref.id, ...base }, usadas }
+      })
+      if (temporadaNuevaDatos) agregarTemporadaLocal(temporadaRef, temporadaNuevaDatos)
+      if (adminsRef) setAdminDoc(d => d ? { ...d, quinielasCreadas: usadas + 1 } : d)
       reemplazarVistaAdmin({ vista: 'gestionar', quinielaId: nueva.id, superModulo: null, cajaNombre: null })
       setQuinielaActual(nueva)
       setResultados({})
@@ -2600,11 +2717,19 @@ export default function Admin() {
       setNombre(''); setCierre(''); setPartidos([])
       setPremioFijo(''); setCuota(''); setModeloPremio(MODELO_PREMIO.GANADOR_UNICO)
       setCodigoAcceso('')
-      setTemporadaSel(''); setTemporadaNueva('')
+      setTemporadaSel(''); setTemporadaNueva(''); setPorcentajeTemporadaNueva('20')
       setFixtures([]); setSeleccionados([])
     } catch (e) {
       if (e?.code === 'app/cuota-agotada') {
         alerta(`Llegaste al límite de ${MAX_QUINIELAS} quinielas por cuenta. Escríbenos por WhatsApp si necesitas más.`)
+      } else if (e?.code === 'app/temporada-nombre') {
+        alerta('Ponle un nombre a la temporada nueva (entre 2 y 60 caracteres).')
+      } else if (e?.code === 'app/temporada-porcentaje') {
+        alerta('Escribe un porcentaje entero entre 0 y 99.')
+      } else if (e?.code === 'app/temporada-cerrada') {
+        alerta('La temporada seleccionada ya cerró. Elige otra temporada.')
+      } else if (e?.code === 'app/temporada-no-existe') {
+        alerta('La temporada seleccionada ya no existe. Elige otra temporada.')
       } else {
         alerta('Error al guardar. Intenta de nuevo.')
       }
@@ -3305,6 +3430,11 @@ export default function Admin() {
         {/* Vista: Lista */}
         {vista === 'lista' && (
           <>
+            <div className="sorteo-admin-access">
+              <Link className="sorteo-button" to="/admin/sorteos">
+                <AdminIcon name="trophy" size={16} /> Sorteo de Liguilla
+              </Link>
+            </div>
             {!soySuper && !clienteShell && <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: 14 }}>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
@@ -5727,9 +5857,10 @@ export default function Admin() {
                   onChange={setTemporadaSel}
                   temporadas={temporadas}
                 />
-                {temporadaSel === '__nueva__' && (
-                  <input type="text" placeholder="Ej. Clausura 2026 con los compas" value={temporadaNueva} maxLength={60} onChange={e => setTemporadaNueva(e.target.value)} aria-label="Nombre de la temporada nueva" style={{ marginTop: 8, marginBottom: 0 }} />
-                )}
+                <CamposTemporadaNueva id="quiniela-temporada-nueva" abierto={temporadaSel === '__nueva__'}
+                  nombre={temporadaNueva} onNombre={setTemporadaNueva}
+                  porcentaje={porcentajeTemporadaNueva} onPorcentaje={setPorcentajeTemporadaNueva} />
+                {controlesRepartoTemporada('quiniela-temporada-porcentaje', temporadaSel)}
               </div>
 
               <div className="admin-new-rule-block is-prize">
@@ -6048,7 +6179,6 @@ export default function Admin() {
               {/* Tab: Resultados */}
               {tab === 'resultados' && (
                 <>
-                  <HistorialResultados key={quinielaActual.id} quiniela={quinielaActual} />
                   {clienteDesktop ? (
                     <>
                       {barraEstadoResultados}
@@ -6140,6 +6270,7 @@ export default function Admin() {
                       </button>
                     </div>
                   )}
+                  <HistorialResultados key={quinielaActual.id} quiniela={quinielaActual} />
                 </>
               )}
 
@@ -6640,8 +6771,7 @@ export default function Admin() {
                             <div className="admin-new-rule-block">
                               <label htmlFor="edit-temporada-desktop" className="admin-new-field-label">Temporada <span className="admin-new-optional">· opcional</span></label>
                               <p className="admin-new-field-help">Suma sus puntos a una tabla general entre varias quinielas.</p>
-                              <TemporadaSelect id="edit-temporada-desktop" value={editTemporadaSel} onChange={setEditTemporadaSel} temporadas={temporadas} />
-                              {editTemporadaSel === '__nueva__' && <input type="text" placeholder="Ej. Clausura 2026 con los compas" value={editTemporadaNueva} maxLength={60} onChange={e => setEditTemporadaNueva(e.target.value)} aria-label="Nombre de la temporada nueva" style={{ marginTop: 8, marginBottom: 0 }} />}
+                              {renderTemporadaEdicion('edit-temporada-desktop')}
                             </div>
                             <div className="admin-new-rule-block admin-edit-comments-block">
                               <div><p className="admin-new-field-label">Comentarios</p><p className="admin-new-field-help">Permite que tus jugadores comenten en el ranking.</p></div>
@@ -6786,15 +6916,7 @@ export default function Admin() {
                       <div className="admin-new-rule-block">
                         <label htmlFor="edit-temporada" className="admin-new-field-label">Temporada <span className="admin-new-optional">· opcional</span></label>
                         <p className="admin-new-field-help">Suma sus puntos a una tabla general entre varias quinielas.</p>
-                        <TemporadaSelect
-                          id="edit-temporada"
-                          value={editTemporadaSel}
-                          onChange={setEditTemporadaSel}
-                          temporadas={temporadas}
-                        />
-                        {editTemporadaSel === '__nueva__' && (
-                          <input type="text" placeholder="Ej. Clausura 2026 con los compas" value={editTemporadaNueva} maxLength={60} onChange={e => setEditTemporadaNueva(e.target.value)} aria-label="Nombre de la temporada nueva" style={{ marginTop: 8, marginBottom: 0 }} />
-                        )}
+                        {renderTemporadaEdicion('edit-temporada')}
                       </div>
 
                       <div className="admin-new-rule-block admin-edit-comments-block">

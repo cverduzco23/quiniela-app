@@ -7,6 +7,8 @@ import Stream from './pages/stream'
 import ResumenPartidoPage from './pages/resumen-partido'
 import Temporada from './pages/temporada'
 import Admin from './pages/admin'
+import AdminSorteos from './pages/admin-sorteos'
+import SorteoLiguilla from './pages/sorteo-liguilla'
 import Donar from './pages/donar'
 import { Privacidad, Terminos } from './pages/legal'
 import { DialogProvider } from './components/Dialogs'
@@ -79,6 +81,8 @@ function App() {
           {/* Tabla general de una temporada (grupo de quinielas). */}
           <Route path="/temporada/:id" element={<Temporada />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/sorteos" element={<AdminSorteos />} />
+          <Route path="/sorteo/:id" element={<SorteoLiguilla />} />
           <Route path="/donar" element={<Donar />} />
           <Route path="/privacidad" element={<Privacidad />} />
           <Route path="/terminos" element={<Terminos />} />

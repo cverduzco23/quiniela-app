@@ -184,3 +184,70 @@ export function FechaHoraPicker({ id, value, onChange, required = false }) {
     </div>
   )
 }
+
+export function MesPicker({ id, value, onChange, disabled = false }) {
+  const [abierto, setAbierto] = useState(false)
+  const [ano, setAno] = useState(() => Number(value.slice(0, 4)))
+  const rootRef = useRef(null)
+  const triggerRef = useRef(null)
+  const visible = abierto && !disabled
+  const [anoElegido, mes] = value.split('-').map(Number)
+
+  useEffect(() => {
+    if (!visible) return
+    const cerrarFuera = event => {
+      if (!rootRef.current?.contains(event.target)) setAbierto(false)
+    }
+    document.addEventListener('pointerdown', cerrarFuera)
+    rootRef.current?.querySelector('.fecha-mes-days .is-selected')?.focus()
+    return () => document.removeEventListener('pointerdown', cerrarFuera)
+  }, [visible])
+
+  const cerrar = () => {
+    setAbierto(false)
+    triggerRef.current?.focus()
+  }
+
+  return (
+    <div className={`fecha-hora-picker fecha-mes-picker${visible ? ' is-open' : ''}`} ref={rootRef}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setAbierto(false) }}>
+      <button id={id} ref={triggerRef} type="button" className="fecha-hora-trigger" disabled={disabled}
+        aria-haspopup="dialog" aria-expanded={visible} aria-controls={`${id}-meses`}
+        onClick={() => {
+          if (!visible) setAno(anoElegido)
+          setAbierto(!visible)
+        }}>
+        <span>{MESES[mes - 1]} de {anoElegido}</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z" /></svg>
+      </button>
+      <div id={`${id}-meses`} className="fecha-hora-popover fecha-mes-popover" role="dialog" aria-label="Elegir mes y año"
+        inert={!visible} onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            cerrar()
+          }
+        }}>
+        <div className="fecha-hora-calendar-head">
+          <strong aria-live="polite">{ano}</strong>
+          <div>
+            <button type="button" onClick={() => setAno(a => a - 1)} aria-label="Año anterior">‹</button>
+            <button type="button" onClick={() => setAno(a => a + 1)} aria-label="Año siguiente">›</button>
+          </div>
+        </div>
+        <div className="fecha-hora-days fecha-mes-days">
+          {MESES.map((nombre, i) => {
+            const seleccionado = ano === anoElegido && i + 1 === mes
+            return (
+              <button key={nombre} type="button" aria-pressed={seleccionado} aria-label={`${nombre} de ${ano}`}
+                className={seleccionado ? 'is-selected' : ''}
+                onClick={() => { onChange(`${ano}-${dos(i + 1)}`); cerrar() }}>
+                {nombre.slice(0, 3)}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

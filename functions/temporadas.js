@@ -13,9 +13,36 @@
 // las une retroactivamente.
 
 import { onDocumentUpdated, onDocumentDeleted } from 'firebase-functions/v2/firestore'
+import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { logger } from 'firebase-functions'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
-import { calcularBoteDeJornada, calcularPremiosDeJornada } from './premiosTemporada.js'
+import { calcularPremioAcumulado } from './premioAcumuladoTemporada.js'
+import { calcularAporteTemporada, calcularBoteDeJornada, calcularPremiosDeJornada } from './premiosTemporada.js'
+
+export const eliminarTemporadaVacia = onCall({ region: 'us-central1' }, async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes iniciar sesión.')
+  const temporadaId = request.data?.temporadaId
+  if (typeof temporadaId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(temporadaId)) {
+    throw new HttpsError('invalid-argument', 'La temporada no es válida.')
+  }
+
+  const db = getFirestore()
+  const temporada = db.collection('temporadas').doc(temporadaId)
+  const quinielas = db.collection('quinielas').where('temporadaId', '==', temporadaId).limit(1)
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(temporada)
+    if (!snap.exists) return
+    if (snap.data().ownerUid !== request.auth.uid) {
+      throw new HttpsError('permission-denied', 'Solo el dueño puede eliminar la temporada.')
+    }
+    const vinculadas = await tx.get(quinielas)
+    if (!vinculadas.empty) {
+      throw new HttpsError('failed-precondition', 'La temporada todavía tiene quinielas vinculadas.')
+    }
+    tx.delete(temporada)
+  })
+  return { eliminada: true }
+})
 
 // Scoring mínimo (copia de src/utils/scoring.js: 1 pt resultado, +2 exacto;
 // cancelados no cuentan). Solo se usa sobre resultados guardados, sin live.
@@ -74,15 +101,44 @@ function marcadorExacto(pick, resultado) {
 async function recalcularTemporada(db, temporadaId) {
   if (!temporadaId) return
   const temporadaRef = db.collection('temporadas').doc(temporadaId)
-  const temporadaSnap = await temporadaRef.get()
-  if (!temporadaSnap.exists) return
+  const resumen = await db.runTransaction(tx => actualizarTablaTemporada(db, tx, temporadaRef))
+  if (resumen) {
+    logger.info(`Temporada ${temporadaId} recalculada: ${resumen.jugadores} jugadores, ${resumen.jornadasJugadas} jornadas`)
+  }
+}
 
-  const quinielasSnap = await db.collection('quinielas')
-    .where('temporadaId', '==', temporadaId)
-    .get()
+export const cerrarTemporada = onCall({ region: 'us-central1' }, async request => {
+  const uid = request.auth?.uid
+  const id = request.data?.temporadaId
+  if (!uid) throw new HttpsError('unauthenticated', 'Debes iniciar sesión.')
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+    throw new HttpsError('invalid-argument', 'La temporada no es válida.')
+  }
+  const db = getFirestore()
+  const ref = db.collection('temporadas').doc(id)
+  return db.runTransaction(tx => actualizarTablaTemporada(db, tx, ref, uid))
+})
+
+async function actualizarTablaTemporada(db, tx, temporadaRef, cerrarComo = null) {
+  const temporadaId = temporadaRef.id
+  const temporadaSnap = await tx.get(temporadaRef)
+  const temporada = temporadaSnap.data()
+  if (cerrarComo && !temporada) throw new HttpsError('not-found', 'La temporada no existe.')
+  if (cerrarComo && temporada.ownerUid !== cerrarComo) {
+    throw new HttpsError('permission-denied', 'Solo el dueño puede cerrar la temporada.')
+  }
+  if (!temporada || temporada.cerradaEn) {
+    return cerrarComo ? { cerradaEn: temporada.cerradaEn } : null
+  }
+
+  const quinielasSnap = await tx.get(db.collection('quinielas').where('temporadaId', '==', temporadaId))
+  if (cerrarComo && (quinielasSnap.empty || quinielasSnap.docs.some(doc => doc.get('finalizada') !== true))) {
+    throw new HttpsError('failed-precondition', 'La temporada necesita al menos una jornada y todas deben estar finalizadas.')
+  }
 
   const acumulado = new Map()
   let jornadasJugadas = 0
+  let fondoTemporadaCentavos = 0
   const jornadas = []
   const destacados = {
     masParticipantes: null,
@@ -100,9 +156,7 @@ async function recalcularTemporada(db, temporadaId) {
     jornadasJugadas++
     destacados.partidosTotales.valor += (q.partidos ?? []).length
 
-    const predsSnap = await db.collection('predicciones')
-      .where('quinielaId', '==', qDoc.id)
-      .get()
+    const predsSnap = await tx.get(db.collection('predicciones').where('quinielaId', '==', qDoc.id))
     const ocultos = q.ocultos ?? []
     const jugadoresJornada = []
     predsSnap.docs.forEach(pDoc => {
@@ -124,6 +178,9 @@ async function recalcularTemporada(db, temporadaId) {
       b.puntos - a.puntos || b.exactos - a.exactos || b.aciertos - a.aciertos || a.fecha - b.fecha)
     const premios = calcularPremiosDeJornada(jugadoresJornada, q)
     destacados.dineroRepartido.valor += premios.reduce((total, premio) => total + (Number(premio) || 0), 0)
+    if (!q.boteDevuelto) {
+      fondoTemporadaCentavos += Math.round(calcularAporteTemporada(q, jugadoresJornada.length) * 100)
+    }
     const bote = calcularBoteDeJornada(q, jugadoresJornada.length)
     if (!destacados.masParticipantes || jugadoresJornada.length > destacados.masParticipantes.valor) {
       destacados.masParticipantes = { valor: jugadoresJornada.length, quiniela: q.nombre ?? '' }
@@ -198,16 +255,23 @@ async function recalcularTemporada(db, temporadaId) {
   const tabla = [...acumulado.values()].map(j => ({ ...j, exactosDetalle: j.exactosDetalle.slice(0, 6) })).sort((a, b) =>
     b.puntos - a.puntos || b.exactos - a.exactos || b.aciertos - a.aciertos || a.nombre.localeCompare(b.nombre, 'es'))
 
-  await temporadaRef.update({
+  const fondoTemporada = fondoTemporadaCentavos / 100
+  const cierre = cerrarComo ? {
+    cerradaEn: new Date().toISOString(),
+    premiosFinales: calcularPremioAcumulado(tabla, fondoTemporada).porJugador,
+  } : null
+  tx.update(temporadaRef, {
     tabla,
     jornadas,
     jornadasJugadas,
     totalQuinielas: quinielasSnap.size,
     destacados,
+    fondoTemporada,
+    ...cierre,
     versionTabla: 4,
     actualizada: FieldValue.serverTimestamp(),
   })
-  logger.info(`Temporada ${temporadaId} recalculada: ${tabla.length} jugadores, ${jornadasJugadas} jornadas`)
+  return cierre ? { cerradaEn: cierre.cerradaEn } : { jugadores: tabla.length, jornadasJugadas }
 }
 
 // Cambios en una quiniela: recalcular su(s) temporada(s) cuando lo que cambió

@@ -194,3 +194,60 @@ export async function fetchEventosScoreboard(ligaId, desde, hasta, { maxDias = 3
   }))
   return unirEventos(listas)
 }
+
+export function esLigaESPN(ligaId) {
+  return typeof ligaId === 'string' && /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(ligaId)
+}
+
+export async function fetchTablaESPN(ligaId, { fetchImpl = fetch } = {}) {
+  if (!esLigaESPN(ligaId)) throw new Error('Competencia inválida')
+  const url = `https://site.api.espn.com/apis/v2/sports/soccer/${ligaId}/standings`
+  const respuesta = await fetchImpl(url, { signal: AbortSignal.timeout(10000) })
+  if (respuesta.status === 404) return { nombre: '', grupos: [] }
+  if (!respuesta.ok) throw new Error(`ESPN ${respuesta.status}`)
+  const datos = await respuesta.json()
+
+  const grupos = []
+  function leerGrupo(nodo) {
+    const equipos = (nodo?.standings?.entries ?? []).flatMap(({ team, stats }) => {
+      const nombre = team?.displayName || team?.name
+      if (!nombre) return []
+      const valor = (...claves) => {
+        const stat = claves.map(clave => stats?.find(item => item.name === clave)).find(Boolean)
+        return stat?.displayValue ?? stat?.value ?? null
+      }
+      return [{
+        id: team.id ?? null,
+        nombre,
+        nombres: [nombre, team.shortDisplayName, team.name].map(normalizarEquipo).filter(Boolean),
+        escudo: team.logos?.[0]?.href,
+        posicion: valor('rank'),
+        jugados: valor('gamesPlayed'),
+        diferencia: valor('pointDifferential', 'goalDifference'),
+        puntos: valor('points'),
+      }]
+    })
+    if (equipos.length) {
+      const nombre = nodo.name || nodo.standings.name || ''
+      grupos.push({ nombre: nombre.replace(/^Group\s+/i, 'Grupo '), equipos })
+    }
+    nodo?.children?.forEach(leerGrupo)
+  }
+
+  leerGrupo(datos)
+  return { nombre: datos?.name || datos?.abbreviation || '', grupos }
+}
+
+export function indiceGrupoESPN(grupos, partidos) {
+  for (const partido of partidos) {
+    const local = normalizarEquipo(partido.local)
+    const visitante = normalizarEquipo(partido.visitante)
+    const gruposDelPartido = grupos.map(grupo => {
+      const tiene = nombre => grupo.equipos.some(equipo => equipo.nombres.includes(nombre))
+      return Number(tiene(local)) + Number(tiene(visitante))
+    })
+    const coincidencias = Math.max(0, ...gruposDelPartido)
+    if (coincidencias > 0) return gruposDelPartido.indexOf(coincidencias)
+  }
+  return 0
+}

@@ -13,7 +13,7 @@ export const SITIO = 'https://quinielapp.fun'
 
 // Rutas privadas por prefijo. `/ranking` cubre también la forma vieja
 // `/ranking?q=<id>` que sigue circulando en links ya compartidos.
-const PREFIJOS_PRIVADOS = ['/quiniela/', '/ranking', '/temporada/', '/admin']
+const PREFIJOS_PRIVADOS = ['/quiniela/', '/ranking', '/temporada/', '/sorteo/', '/admin']
 
 /**
  * ¿Esta URL puede ser indexada por Google?

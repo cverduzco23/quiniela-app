@@ -1,3 +1,7 @@
+import { calcularAporteTemporada, calcularBoteDeJornada } from '../../functions/premiosTemporada.js'
+
+export { calcularAporteTemporada, calcularBoteDeJornada as calcularBote }
+
 export const TIPO_PREMIO = {
   SIN_PREMIO: 'sinPremio',
   FIJO: 'fijo',
@@ -28,26 +32,13 @@ export function tieneCuota(quiniela) {
   return quiniela.tipoPremio === TIPO_PREMIO.BOTE
 }
 
-export function calcularBote(quiniela, numParticipantes) {
-  if (!quiniela) return 0
-  if (_esModeloNuevo(quiniela)) {
-    return (Number(quiniela.premioFijo) || 0) + (Number(quiniela.cuota) || 0) * numParticipantes
-  }
-  if (quiniela.tipoPremio === TIPO_PREMIO.FIJO) return Number(quiniela.premioFijo) || 0
-  if (quiniela.tipoPremio === TIPO_PREMIO.BOTE) {
-    const cuota = Number(quiniela.cuota) || 0
-    return cuota * numParticipantes
-  }
-  return 0
-}
-
 const PORCENTAJES_PODIO = [0.7, 0.2, 0.1]
 
 // jugadores: array ordenado por puntos descendente con al menos { nombre, puntos }
 // Devuelve { ganadores, premioPorNombre, bote }.
 // Empates en puntos comparten ese nivel del premio. Si nadie tiene puntos > 0, no hay ganadores.
 export function calcularGanadores(jugadores, quiniela, numParticipantes) {
-  const bote = calcularBote(quiniela, numParticipantes)
+  const bote = calcularBoteDeJornada(quiniela, numParticipantes)
   if (!tienePremio(quiniela) || bote <= 0 || quiniela?.boteDevuelto || !jugadores || jugadores.length === 0) {
     return { ganadores: [], premioPorNombre: {}, bote }
   }
@@ -110,6 +101,6 @@ export function desglosePremio(quiniela, numParticipantes) {
   if (!quiniela || !_esModeloNuevo(quiniela)) return null
   const fijo = Number(quiniela.premioFijo) || 0
   const cuota = Number(quiniela.cuota) || 0
-  const deCuotas = cuota * numParticipantes
+  const deCuotas = cuota * numParticipantes - calcularAporteTemporada(quiniela, numParticipantes)
   return { fijo, cuota, deCuotas, total: fijo + deCuotas }
 }

@@ -461,17 +461,24 @@ export default function Ranking() {
     } catch { /* localStorage no disponible */ }
   }, [quinielaId])
 
-  // Refrescar el copy y el tono de la tarjeta de registro cada minuto.
-  // El reloj interno mantiene los números y las transiciones visuales al segundo.
+  // Actualiza el texto de urgencia cada minuto y retira la tarjeta al cerrar.
+  // CuentaRegresiva actualiza los números de forma independiente cada segundo.
   const [ahoraCierre, setAhoraCierre] = useState(() => Date.now())
   useEffect(() => {
     if (!quiniela?.cierre || quinielaCerrada(quiniela)) return
-    const d = cierreToDate(quiniela.cierre)
-    if (!d) return
-    const ms = d.getTime() - Date.now()
-    if (ms <= 0) return
-    const i = setInterval(() => setAhoraCierre(Date.now()), 60 * 1000)
-    return () => clearInterval(i)
+    const cierre = cierreToDate(quiniela.cierre)?.getTime()
+    if (!Number.isFinite(cierre)) return
+    let timer
+    const programar = () => {
+      const restante = cierre - Date.now()
+      timer = setTimeout(() => {
+        const ahora = Date.now()
+        setAhoraCierre(ahora)
+        if (ahora < cierre) programar()
+      }, Math.max(0, Math.min(restante, 60 * 1000)))
+    }
+    programar()
+    return () => clearTimeout(timer)
   }, [quiniela])
 
   const handleRefresh = async () => {
@@ -703,13 +710,28 @@ export default function Ranking() {
       </div>
 
       <div className="ranking-content" style={{ width: '100%', maxWidth: 'var(--ranking-max-width, 480px)', margin: '0 auto', padding: 'var(--ranking-content-padding, 1.25rem 1rem 6px)', paddingTop: 'calc(var(--ranking-section-gap, 16px) + 8px)', flex: '1 0 auto', display: 'flex', flexDirection: 'column' }}>
-        {/* CTA para registrar predicción: solo si la quiniela sigue abierta y este dispositivo aún no envió */}
-        {!quinielaCerrada(quiniela) && !yaEnvió && (() => {
+        {!quinielaCerrada(quiniela) && (() => {
           const cierre = cierreToDate(quiniela.cierre)
           const ms = cierre ? cierre.getTime() - ahoraCierre : Number.NaN
+          if (ms <= 0 || (yaEnvió && !cierre)) return null
+          if (yaEnvió) {
+            return (
+              <div className="ranking-entry-confirmed">
+                <span className="ranking-entry-confirmed-label">
+                  Pronóstico enviado
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12 4 4L19 6" />
+                  </svg>
+                </span>
+                <CuentaRegresiva cierre={quiniela.cierre} umbralHoras={24 * 365} variante="linea" mostrarIcono={false} />
+              </div>
+            )
+          }
           const nivel = nivelUrgenciaCierre(ms) ?? 'normal'
           const border = nivel === 'normal' ? 'var(--green)' : nivel === 'proximo' ? 'var(--yellow)' : 'var(--red)'
           const ultimosMinutos = nivel === 'critico' || nivel === 'parpadeo'
+          const invitacion = 'Regístrate antes del cierre para participar.'
           return (
             <div className={`ranking-entry-card is-${nivel}`} style={{
               background: 'linear-gradient(135deg, rgba(21,31,50,0.98), rgba(15,23,42,0.96))',
@@ -719,10 +741,10 @@ export default function Ranking() {
             }}>
               <CuentaRegresiva cierre={quiniela.cierre} umbralHoras={24 * 365} prefijo="Cierra en" variante="panel" />
               <p className="ranking-entry-copy-mobile" style={{ fontSize: 'var(--ranking-entry-text-size, 12px)', color: 'var(--muted)', lineHeight: 1.5, marginTop: 'var(--ranking-entry-text-margin-top, 12px)', marginBottom: 'var(--ranking-entry-text-margin-bottom, 14px)' }}>
-                Regístrate antes del cierre para participar.
+                {invitacion}
               </p>
               <div className="ranking-entry-copy-desktop">
-                <p>{ultimosMinutos ? 'Últimos minutos para registrarte.' : 'Regístrate antes del cierre para participar.'}</p>
+                <p>{ultimosMinutos ? 'Últimos minutos para registrarte.' : invitacion}</p>
                 <p>{formatCierreRegistro(quiniela.cierre)}</p>
               </div>
               <Link

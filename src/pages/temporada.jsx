@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { db, track } from '../firebase'
@@ -8,6 +8,9 @@ import { SvgIcon } from '../components/RankingTable'
 import { BotonEstado, EstadoCarga, EstadoPantalla } from '../components/EstadoPantalla'
 import { calcularBote, calcularGanadores, formatearMXN } from '../utils/premios'
 import { calcularPuntos } from '../utils/scoring'
+import { AdminCustomSelect } from '../components/AdminCustomSelect'
+import { miIdentidadEnQuiniela } from '../utils/misQuinielas'
+import { calcularPremioAcumulado, REPARTO_PREMIO_TEMPORADA } from '../../functions/premioAcumuladoTemporada.js'
 import { normalizarNombre } from '../utils/nombres'
 
 function claveNombre(nombre) {
@@ -367,7 +370,7 @@ function DetalleJugador({ jugador, detalle, ganado }) {
     { icono: 'crown', tono: 'neutral', titulo: 'Podios', valor: detalle.podios ?? 0, descripcion: 'Jornadas terminadas dentro del top 3' },
     { icono: 'sparkles', tono: 'neutral', titulo: 'Mejor jornada', valor: `${detalle.mejorJornadaPuntos ?? 0} pts`, descripcion: detalle.mejorJornada || 'Sin jornadas jugadas' },
     { icono: 'scale', tono: 'neutral', titulo: 'Promedio por jornada', valor: promedio, descripcion: `${jugador.puntos ?? 0} puntos en ${jornadas} jornada${jornadas === 1 ? '' : 's'}` },
-    { icono: 'money', tono: 'dinero', titulo: 'Jornadas premiadas', valor: detalle.jornadasConPremio ?? (ganado > 0 ? 1 : 0), descripcion: `Total acumulado: ${formatearMXN(ganado ?? 0)}` },
+    { icono: 'money', tono: 'dinero', titulo: 'Jornadas premiadas', valor: detalle.jornadasConPremio ?? (ganado > 0 ? 1 : 0), descripcion: `Total de jornadas: ${formatearMXN(ganado ?? 0)}` },
   ]
   return (
     <div className="temporada-player-detail">
@@ -408,6 +411,67 @@ function DetalleJugador({ jugador, detalle, ganado }) {
   )
 }
 
+function PremioTemporada({ fondo, porLugar, cerrada }) {
+  return (
+    <section className="temporada-competition-panel temporada-fondo">
+      <div>
+        <h2>Premio acumulado de temporada</h2>
+        <strong className="temporada-fondo-total">{formatearMXN(fondo)}</strong>
+        <p>{cerrada ? 'Bolsa definitiva' : 'Aportaciones de las jornadas finalizadas'}</p>
+      </div>
+      {fondo > 0 && (
+        <div>
+          <ul className="temporada-fondo-lugares">
+            {porLugar.map((monto, i) => (
+              <li key={i}><span>{i + 1}.º lugar</span><strong>{formatearMXN(monto)}</strong></li>
+            ))}
+          </ul>
+          <p>Si hay empate, se juntan los premios de los lugares empatados y se dividen entre quienes empataron.</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function MiPosicionTemporada({ tabla, indicePropio, elegir, posiciones, porJugador, fondo, cerrada }) {
+  const jugador = tabla[indicePropio]
+  const posicion = posiciones[indicePropio]
+  const premio = porJugador[indicePropio] ?? 0
+  const ultimoPuesto = Math.min(REPARTO_PREMIO_TEMPORADA.length, tabla.length)
+  const puntosAlPremio = jugador ? (tabla[ultimoPuesto - 1]?.puntos ?? 0) - jugador.puntos : 0
+  return (
+    <section className="temporada-competition-panel temporada-mi-posicion">
+      <div>
+        <h2>Mi posición</h2>
+        {jugador && (
+          <>
+            <strong>{posicion}.º lugar · {jugador.puntos} pts</strong>
+            {fondo > 0 && (
+              <p>
+                {premio > 0
+                  ? <>{cerrada ? 'Premio de temporada' : 'Te tocaría hoy'} <b>{formatearMXN(premio)}</b></>
+                  : cerrada ? 'Terminaste fuera de la zona de premio.'
+                    : puntosAlPremio > 0
+                      ? `A ${puntosAlPremio} ${puntosAlPremio === 1 ? 'pto' : 'pts'} de empatar el ${posiciones[ultimoPuesto - 1]}.º lugar`
+                      : 'Estás en la zona de premio.'}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      <div className="temporada-identidad">
+        <label htmlFor="temporada-mi-posicion">Tu nombre en la tabla</label>
+        <AdminCustomSelect id="temporada-mi-posicion" value={jugador ? claveNombre(jugador.nombre) : undefined}
+          placeholder="Elige tu nombre" onChange={elegir}
+          opciones={[
+            ...tabla.map(j => ({ value: claveNombre(j.nombre), label: j.nombre })),
+            ...(jugador ? [{ value: '', label: 'Quitar selección' }] : []),
+          ]} />
+      </div>
+    </section>
+  )
+}
+
 // Tabla general de una temporada (grupo de quinielas de un organizador).
 // La tabla viene precalculada por la Cloud Function al finalizar cada
 // jornada, así que esta página cuesta 1 lectura. Es pública, como el ranking.
@@ -422,6 +486,24 @@ export default function Temporada() {
   const [estadisticasLegacy, setEstadisticasLegacy] = useState(null)
   const [expandidos, setExpandidos] = useState(new Set())
   const [montados, setMontados] = useState(new Set())
+
+  const [identidad, setIdentidad] = useState(null)
+  const nombreRecordado = useMemo(() => {
+    try {
+      return localStorage.getItem(`quinielapp-temporada-${id}-jugador`) ??
+        miIdentidadEnQuiniela(desdeQuiniela)
+    } catch {
+      return null
+    }
+  }, [id, desdeQuiniela])
+  const seleccionarJugador = clave => {
+    setIdentidad({ id, clave })
+    try {
+      localStorage.setItem(`quinielapp-temporada-${id}-jugador`, clave)
+    } catch {
+      /* La selección sigue disponible durante esta visita. */
+    }
+  }
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -509,11 +591,11 @@ export default function Temporada() {
   const legacyActual = estadisticasLegacy?.temporadaId === temporada.id ? estadisticasLegacy : null
   const destacados = estadisticasCalculadas ? temporada.destacados : legacyActual?.destacados
 
-  // Posiciones olímpicas: empate en puntos comparte posición.
-  const posicionesFinales = tabla.reduce((acumuladas, j, i) => [
-    ...acumuladas,
-    i === 0 || tabla[i - 1].puntos !== j.puntos ? i + 1 : acumuladas[i - 1],
-  ], [])
+  const fondoTemporada = temporada.fondoTemporada ?? 0
+  const { posiciones: posicionesFinales, porLugar, porJugador } = calcularPremioAcumulado(tabla, fondoTemporada)
+  const premiosPorJugador = temporada.premiosFinales ?? porJugador
+  const clavePropia = identidad?.id === id ? identidad.clave : claveNombre(nombreRecordado)
+  const indicePropio = clavePropia ? tabla.findIndex(jugador => claveNombre(jugador.nombre) === clavePropia) : -1
   const lideres = tabla.filter((_, i) => posicionesFinales[i] === 1)
   const ganadoDe = jugador => {
     const clave = claveNombre(jugador.nombre)
@@ -521,7 +603,7 @@ export default function Temporada() {
     return legacyActual ? (legacyActual.porJugador?.[clave]?.ganado ?? 0) : null
   }
   const dineroRepartido = destacados?.dineroRepartido?.valor ?? 0
-  const temporadaTerminada = totalQuinielas > 0 && jornadasJugadas === totalQuinielas
+  const temporadaTerminada = Boolean(temporada.cerradaEn)
   const compartirTemporada = async () => {
     const datos = { title: temporada.nombre, text: `Tabla general de ${temporada.nombre}`, url: window.location.href }
     try {
@@ -578,7 +660,7 @@ export default function Temporada() {
               <div className="temporada-cover-stats">
                 <span><b>{jornadasJugadas} de {totalQuinielas}</b><small>Jornadas</small></span><i />
                 <span><b>{tabla.length}</b><small>Jugadores</small></span><i />
-                <span className="is-money"><b>{formatearMXN(dineroRepartido)}</b><small>Repartido</small></span>
+                <span className="is-money"><b>{formatearMXN(dineroRepartido)}</b><small>Premios de jornada</small></span>
               </div>
             </div>
             <TarjetaLider lideres={lideres} tabla={tabla} ganadoDe={ganadoDe} />
@@ -587,16 +669,13 @@ export default function Temporada() {
       </section>
 
       <div className="temporada-content" style={{ width: '100%', maxWidth: 640, margin: '0 auto', padding: '20px 16px 6px', flex: '1 0 auto', display: 'flex', flexDirection: 'column' }}>
-        <div className="temporada-section-title is-mobile">
-          <h2><span aria-hidden="true">✦</span> Momentos destacados</h2>
-          <p>Toca una tarjeta para conocer la historia detrás del dato.</p>
-        </div>
-        <TarjetasDestacadas destacados={destacados} calculando={!estadisticasCalculadas && !legacyActual} nombreTemporada={temporada.nombre} />
-        <div className="temporada-section-title is-desktop">
-          <h2><span aria-hidden="true">✦</span> Momentos de la temporada</h2>
-          <p>Pasa el cursor por una tarjeta para leer la historia detrás del dato.</p>
-        </div>
-        <TarjetasDestacadas escritorio destacados={destacados} calculando={!estadisticasCalculadas && !legacyActual} nombreTemporada={temporada.nombre} />
+        {(fondoTemporada > 0 || (temporada.porcentajeTemporada ?? 0) > 0) && (
+          <PremioTemporada fondo={fondoTemporada} porLugar={porLugar} cerrada={temporadaTerminada} />
+        )}
+        {tabla.length > 0 && (
+          <MiPosicionTemporada tabla={tabla} indicePropio={indicePropio} elegir={seleccionarJugador}
+            posiciones={posicionesFinales} porJugador={premiosPorJugador} fondo={fondoTemporada} cerrada={temporadaTerminada} />
+        )}
         <div className="ranking-panel ranking-table-panel">
           <div className="ranking-table-head temporada-table-head">
             <span style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.8 }}>#</span>
@@ -604,7 +683,7 @@ export default function Temporada() {
             <span className="temporada-desktop-column">Jornadas</span>
             <span className="temporada-desktop-column">Aciertos</span>
             <span className="temporada-desktop-column">Exactos</span>
-            <span className="temporada-desktop-column">Ganado</span>
+            <span className="temporada-desktop-column">Premios de jornada</span>
             <span style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.8, textAlign: 'right' }}>Puntos</span>
             <span className="temporada-desktop-column" aria-hidden="true" />
           </div>
@@ -615,6 +694,9 @@ export default function Temporada() {
           ) : tabla.map((j, i) => {
             const pos = posicionesFinales[i]
             const esLider = pos === 1
+            const esPropio = i === indicePropio
+            const cortePremio = fondoTemporada > 0 && pos > porLugar.length && i > 0 &&
+              posicionesFinales[i - 1] <= porLugar.length
             const clave = claveNombre(j.nombre)
             const detalle = estadisticasCalculadas ? j : legacyActual?.porJugador?.[clave]
             const ganado = premiosCalculados
@@ -626,7 +708,7 @@ export default function Temporada() {
             return (
               <div
                 key={`${j.nombre}-${i}`}
-                className={`temporada-player${esLider ? ' is-leader' : ''}${abierto ? ' is-open' : ''}`}
+                className={`temporada-player${esLider ? ' is-leader' : ''}${esPropio ? ' is-mine' : ''}${cortePremio ? ' is-prize-cut' : ''}${abierto ? ' is-open' : ''}`}
                 style={{ borderBottom: i < tabla.length - 1 ? '1px solid var(--border)' : 'none' }}
               >
                 <button
@@ -640,6 +722,13 @@ export default function Temporada() {
                     <span className="temporada-player-position" style={{ color: esLider ? 'var(--yellow)' : 'var(--muted)' }}>{pos}</span>
                     <span className="temporada-player-name">
                       <span style={{ fontWeight: esLider ? 750 : 600 }}>{j.nombre}</span>
+                      {esPropio && <span className="temporada-tu-badge">Tú</span>}
+                      {temporadaTerminada && premiosPorJugador[i] > 0 && (
+                        <span className="temporada-premio-final-badge" title="Premio de temporada"
+                          aria-label={`Premio de temporada: ${formatearMXN(premiosPorJugador[i])}`}>
+                          {formatearMXN(premiosPorJugador[i])}
+                        </span>
+                      )}
                       {i === 0 && (
                         <span aria-label="Líder de la temporada" title="Líder de la temporada">👑</span>
                       )}
@@ -657,7 +746,7 @@ export default function Temporada() {
                     <span title={`Jugó ${j.jornadas ?? 0} de ${jornadasJugadas} jornadas`}><b>{j.jornadas ?? 0}/{jornadasJugadas}</b> jornadas</span>
                     <span className="is-hits"><SvgIcon name="check" size={11} /><b>{j.aciertos}</b> aciertos</span>
                     <span className="is-exacts"><SvgIcon name="target" size={11} /><b>{j.exactos}</b> exactos</span>
-                    <span className={(ganado ?? 0) > 0 ? 'is-prize' : ''}>Ganado: <b>{ganado == null ? 'Calculando…' : formatearMXN(ganado)}</b></span>
+                    <span className={(ganado ?? 0) > 0 ? 'is-prize' : ''}>Premios de jornada: <b>{ganado == null ? 'Calculando…' : formatearMXN(ganado)}</b></span>
                   </span>
                 </button>
                 {montados.has(clave) && (
@@ -670,8 +759,13 @@ export default function Temporada() {
           })}
         </div>
         <p style={{ fontSize: 11, color: 'var(--muted-soft)', marginTop: 10, textAlign: 'center' }}>
-          Suma los puntos y premios informativos de todas las jornadas finalizadas de la temporada.
+          La tabla suma los puntos y premios de las jornadas finalizadas.
         </p>
+        <header className="temporada-section-title">
+          <h2>Momentos destacados</h2>
+        </header>
+        <TarjetasDestacadas destacados={destacados} calculando={!estadisticasCalculadas && !legacyActual} nombreTemporada={temporada.nombre} />
+        <TarjetasDestacadas escritorio destacados={destacados} calculando={!estadisticasCalculadas && !legacyActual} nombreTemporada={temporada.nombre} />
         <div className="app-footer-slot">
           <Footer maxWidth="640px" />
         </div>

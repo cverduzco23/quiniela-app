@@ -7,6 +7,7 @@ Allow: /$
 Disallow: /quiniela/
 Disallow: /ranking
 Disallow: /temporada/
+Disallow: /sorteo/
 Disallow: /admin
 # Links viejos: la portada con ?q=<id> en realidad muestra una quiniela.
 Disallow: /*?q=

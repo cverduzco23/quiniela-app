@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { nombrePreferidoEnDispositivo } from './misQuinielas'
+import { leerMisQuinielasGuardadas, miEquipoSorteo, nombrePreferidoEnDispositivo, olvidarMiQuiniela, recordarEquipoSorteo, recordarMiQuiniela } from './misQuinielas'
 
 function crearLocalStorage() {
   const datos = new Map()
@@ -48,5 +48,26 @@ describe('nombrePreferidoEnDispositivo', () => {
   it('no confunde un alias visual con una identidad enviada', () => {
     localStorage.setItem('quiniela-q1-alias', 'Persona Distinta')
     expect(nombrePreferidoEnDispositivo()).toBeNull()
+  })
+})
+
+describe('sorteos guardados junto a las quinielas', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', crearLocalStorage())
+  })
+
+  it('conserva quinielas anteriores y guarda el sorteo una sola vez', () => {
+    recordarMiQuiniela({ id: 'compartido', codigoAcceso: 'JORNADA', nombre: 'Jornada' })
+    const sorteo = { id: 'compartido', tipo: 'sorteo', codigoAcceso: 'LIG-7K3M2A', nombre: 'Sorteo' }
+    recordarMiQuiniela(sorteo)
+    recordarMiQuiniela(sorteo)
+    expect(leerMisQuinielasGuardadas()).toHaveLength(2)
+    expect(leerMisQuinielasGuardadas()[0]).toMatchObject(sorteo)
+    expect(localStorage.getItem('quiniela-compartido-acceso')).toBe('JORNADA')
+    recordarEquipoSorteo('compartido', '223')
+    expect(miEquipoSorteo('compartido')).toBe('223')
+    olvidarMiQuiniela('compartido', 'sorteo')
+    expect(miEquipoSorteo('compartido')).toBe('')
+    expect(leerMisQuinielasGuardadas()).toEqual([expect.objectContaining({ codigoAcceso: 'JORNADA' })])
   })
 })

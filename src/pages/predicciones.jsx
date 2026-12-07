@@ -4,7 +4,7 @@ import { doc, getDoc, addDoc, collection, getDocs, query, where, limit, getCount
 import { db, track } from '../firebase'
 import { registrarVisita, registrarVisitaQuiniela, registrarEnvio } from '../utils/analytics'
 import { cierreToDate, quinielaCerrada, quinielaFinalizada, tiempoRestante } from '../utils/cierre'
-import { tienePremio, tieneCuota, descripcionRegla, calcularBote, desglosePremio, TIPO_PREMIO, formatearMXN } from '../utils/premios'
+import { tienePremio, tieneCuota, descripcionRegla, calcularAporteTemporada, calcularBote, desglosePremio, TIPO_PREMIO, formatearMXN } from '../utils/premios'
 import { contieneEmoji, normalizarNombre, quitarEmojis, tieneNombreYApellido } from '../utils/nombres'
 import { nombrePreferidoEnDispositivo, recordarMiQuiniela } from '../utils/misQuinielas'
 import { CuentaRegresiva } from '../components/CuentaRegresiva'
@@ -12,6 +12,8 @@ import { Footer } from '../components/Footer'
 import { useDialog } from '../components/Dialogs'
 import { BrandMark, BrandWordmark } from '../components/Brand'
 import { ProgresoPasos } from '../components/ProgresoPasos'
+import { FormaEquipos } from '../components/FormaEquipos'
+import { TablaTorneo } from '../components/TablaTorneo'
 import { useEscritorio } from '../hooks/useEscritorio'
 import { BotonEstado, EstadoCarga, EstadoPantalla } from '../components/EstadoPantalla'
 import { MENSAJES_WA, waLink } from '../utils/whatsapp'
@@ -277,6 +279,7 @@ function BackHomeButton({ onBack, label = 'Ir a inicio', title = 'Inicio' }) {
 }
 
 export default function Predicciones() {
+  const cacheFormaEquipos = useRef(new Map())
   const { alerta } = useDialog()
   const navigate = useNavigate()
   const esEscritorio = useEscritorio()
@@ -1237,6 +1240,8 @@ export default function Predicciones() {
                 const desglose = desglosePremio(quiniela, conteoParticipantes)
                 const boteTotal = calcularBote(quiniela, conteoParticipantes)
                 const cuotaNum = Number(quiniela.cuota) || 0
+                const aportePorCuota = calcularAporteTemporada(quiniela, 1)
+                const cuotaParaJornada = cuotaNum - aportePorCuota
                 const esPrimero = conteoParticipantes === 0
 
                 const PillPrimero = () => (
@@ -1308,7 +1313,7 @@ export default function Predicciones() {
                         <p style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8, fontStyle: 'italic' }}>
                           Bote actual <span style={{ fontFamily: 'var(--font-display)' }}>{formatearMXN(boteTotal)}</span>
                           {!esPrimero && <> ({conteoParticipantes} {conteoParticipantes === 1 ? 'participante' : 'participantes'})</>}
-                          {' '}· crece <span style={{ fontFamily: 'var(--font-display)' }}>{formatearMXN(cuotaNum)}</span> por participante.
+                          {' '}· crece <span style={{ fontFamily: 'var(--font-display)' }}>{formatearMXN(cuotaParaJornada)}</span> por participante.
                         </p>
                       )}
                   </>
@@ -1364,12 +1369,17 @@ export default function Predicciones() {
                         {esPrimero ? <PillPrimero /> : <PillParticipantes />}
                         <p>
                           {cuotaNum > 0
-                            ? <>El bote crece <strong>{formatearMXN(cuotaNum)}</strong> por participante.</>
+                            ? <>El bote crece <strong>{formatearMXN(cuotaParaJornada)}</strong> por participante.</>
                             : 'Premio fijo otorgado por el organizador.'}
                         </p>
                       </div>
                     </div>
                     <div className="pred-prize-mobile-summary">{resumenMobile}</div>
+                    {aportePorCuota > 0 && (
+                      <p style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        El {quiniela.porcentajeTemporada}% de las cuotas se suma al premio de temporada.
+                      </p>
+                    )}
                   </>
                 )
               })()}
@@ -1750,6 +1760,8 @@ export default function Predicciones() {
             </div>
             </div>
 
+            <TablaTorneo key={quiniela.id ?? quinielaId} partidos={partidos} cardStyle={card} cacheRef={cacheFormaEquipos} />
+
             <div className="pred-matches-grid">
               {partidos.map((p, i) => {
                 const pick = picks[i]
@@ -1860,6 +1872,7 @@ export default function Predicciones() {
                       </div>
                     </>
                   )}
+                  <FormaEquipos key={`${quinielaId}:${p.espnId ?? i}`} partido={p} cacheRef={cacheFormaEquipos} />
                 </div>
                 )
               })}

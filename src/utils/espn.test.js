@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizarEquipo, mismoDiaLocal, findEventByTeamsAndDate, clasificarEstadoNoFinalESPN, marcadorDeEvento, eventoDesdeSummary, clavesScoreboard, unirEventos, fetchEventosScoreboard } from './espn'
+import { normalizarEquipo, mismoDiaLocal, findEventByTeamsAndDate, clasificarEstadoNoFinalESPN, marcadorDeEvento, eventoDesdeSummary, clavesScoreboard, unirEventos, fetchEventosScoreboard, fetchTablaESPN, indiceGrupoESPN } from './espn'
 
 describe('normalizarEquipo', () => {
   it('quita acentos y baja mayúsculas', () => {
@@ -270,5 +270,46 @@ describe('fetchEventosScoreboard', () => {
   it('lanza error si ESPN responde mal', async () => {
     const fetchImpl = async () => ({ ok: false, status: 400 })
     await expect(fetchEventosScoreboard('mex.1', new Date(2026, 8, 15), new Date(2026, 8, 15), { fetchImpl })).rejects.toThrow('ESPN 400')
+  })
+})
+
+describe('tablas de posiciones de ESPN', () => {
+  const equipo = (displayName, puntos) => ({
+    team: { displayName },
+    stats: [
+      { name: 'points', value: puntos },
+      { name: 'gamesPlayed', value: 0 },
+      { name: 'pointDifferential', displayValue: '+2', value: 2 },
+    ],
+  })
+
+  it('extrae grupos anidados y selecciona el que corresponde al primer partido', async () => {
+    const datos = {
+      name: 'Torneo',
+      children: [{ name: 'Fase de grupos', children: [
+        { name: 'Group A', standings: { entries: [equipo('Canadá', 3)] } },
+        { name: 'Group B', standings: { entries: [equipo('México', 0), equipo('Japón', 1)] } },
+      ] }],
+    }
+    const tabla = await fetchTablaESPN('fixture.cup', {
+      fetchImpl: async url => {
+        expect(url).toContain('/fixture.cup/standings')
+        return { ok: true, json: async () => datos }
+      },
+    })
+    expect(tabla.grupos.map(g => g.nombre)).toEqual(['Grupo A', 'Grupo B'])
+    expect(indiceGrupoESPN(tabla.grupos, [{ local: 'mexico', visitante: 'Japón' }])).toBe(1)
+    expect(tabla.grupos[1].equipos[0]).toMatchObject({ jugados: 0, puntos: 0, diferencia: '+2' })
+  })
+
+  it('acepta una tabla general en la raíz y torneos sin tabla', async () => {
+    const fetchImpl = async () => ({
+      ok: true,
+      json: async () => ({ name: 'Liga', standings: { entries: [equipo('Local', 3)] } }),
+    })
+    const tabla = await fetchTablaESPN('fixture.1', { fetchImpl })
+    expect(tabla.grupos[0].equipos[0].nombre).toBe('Local')
+    await expect(fetchTablaESPN('fixture.cup', { fetchImpl: async () => ({ status: 404 }) }))
+      .resolves.toEqual({ nombre: '', grupos: [] })
   })
 })

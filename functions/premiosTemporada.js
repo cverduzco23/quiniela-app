@@ -8,14 +8,20 @@ function tienePremio(quiniela) {
   return quiniela.tipoPremio === 'fijo' || quiniela.tipoPremio === 'bote'
 }
 
+export function calcularAporteTemporada(quiniela, numParticipantes) {
+  if (!quiniela?.temporadaId || !quiniela.porcentajeTemporada ||
+    (quiniela.tipoPremio && quiniela.tipoPremio !== 'bote')) return 0
+  const cuotas = (Number(quiniela.cuota) || 0) * numParticipantes
+  return Math.round(cuotas * quiniela.porcentajeTemporada) / 100
+}
+
 export function calcularBoteDeJornada(quiniela, numParticipantes) {
   if (!quiniela) return 0
-  if (!quiniela.tipoPremio) {
-    return (Number(quiniela.premioFijo) || 0) + (Number(quiniela.cuota) || 0) * numParticipantes
-  }
-  if (quiniela.tipoPremio === 'fijo') return Number(quiniela.premioFijo) || 0
-  if (quiniela.tipoPremio === 'bote') return (Number(quiniela.cuota) || 0) * numParticipantes
-  return 0
+  const fijo = Number(quiniela.premioFijo) || 0
+  if (quiniela.tipoPremio === 'fijo') return fijo
+  if (quiniela.tipoPremio && quiniela.tipoPremio !== 'bote') return 0
+  const cuotas = (Number(quiniela.cuota) || 0) * numParticipantes
+  return (quiniela.tipoPremio ? 0 : fijo) + cuotas - calcularAporteTemporada(quiniela, numParticipantes)
 }
 
 // Mantiene exactamente las mismas reglas de src/utils/premios.js, pero devuelve

@@ -8,7 +8,8 @@ import { datosTarjetaQuiniela } from '../utils/quinielaCard'
 import { Footer } from '../components/Footer'
 import { leerMisQuinielasGuardadas, recordarMiQuiniela, olvidarMiQuiniela } from '../utils/misQuinielas'
 import { BrandWordmark } from '../components/Brand'
-import { TusQuinielaCard } from '../components/TusQuinielaCard'
+import { normalizarCodigoSorteo } from '../../functions/codigoSorteo.js'
+import { TusQuinielaCard, TuSorteoCard } from '../components/TusQuinielaCard'
 
 const esCerrada = quinielaCerrada
 const esFinalizada = quinielaFinalizada
@@ -76,7 +77,7 @@ const BUCKET_JUGANDOSE = 1
 const BUCKET_FINALIZADA = 2
 
 function fechaCreacionMs(q) {
-  const creada = q?.creada
+  const creada = q?.creada ?? q?.creadoEn
   if (!creada) return 0
   if (typeof creada.toDate === 'function') return creada.toDate().getTime()
   if (typeof creada.seconds === 'number') return creada.seconds * 1000
@@ -84,8 +85,10 @@ function fechaCreacionMs(q) {
   return Number.isNaN(t) ? 0 : t
 }
 
+const claveGuardada = actividad => `${actividad.tipo ?? 'quiniela'}:${actividad.id}`
+
 function bucketDe(q, metaPorId) {
-  const d = metaPorId.get(q.id)
+  const d = metaPorId.get(claveGuardada(q))
   if (d?.estado === 'abierta') return BUCKET_ABIERTA
   if (d?.estado === 'jugandose') return BUCKET_JUGANDOSE
   return BUCKET_FINALIZADA
@@ -196,7 +199,7 @@ function CodeEntry({ codigoBusqueda, setCodigoBusqueda, errorBusqueda, setErrorB
   return (
     <div className="public-code-card" id="codigo">
       <p style={{ fontSize: 10.5, fontWeight: 850, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted-soft)', marginBottom: 8 }}>
-        Entra a tu quiniela
+        Entra con tu código
       </p>
       <div ref={codeRowRef} className="public-home-code-row" style={{ display: 'flex', gap: 10, maxWidth: 430 }}>
         <div className="public-code-input-wrap" style={{ position: 'relative', flex: '1 1 180px' }}>
@@ -207,7 +210,7 @@ function CodeEntry({ codigoBusqueda, setCodigoBusqueda, errorBusqueda, setErrorB
             maxLength={10}
             autoCapitalize="characters"
             onChange={e => {
-              setCodigoBusqueda(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+              setCodigoBusqueda(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))
               setErrorBusqueda('')
             }}
             onKeyDown={e => e.key === 'Enter' && buscarPorCodigo('predicciones')}
@@ -398,8 +401,9 @@ function TusQuinielasSection({ quinielas, conteos, predicciones, onQuitar }) {
   const esMovil = useMediaQuery('(max-width: 640px)')
   if (quinielas.length === 0) return null
   const metaPorId = new Map(quinielas.map(q => [
-    q.id,
-    datosTarjetaQuiniela(q, predicciones[q.id] ?? [], conteos[q.id] ?? 0),
+    claveGuardada(q),
+    q.tipo === 'sorteo' ? { estado: q.campeonId ? 'finalizada' : 'jugandose' }
+      : datosTarjetaQuiniela(q, predicciones[q.id] ?? [], conteos[q.id] ?? 0),
   ]))
   const ordenadas = [...quinielas]
     .sort((a, b) => {
@@ -409,7 +413,7 @@ function TusQuinielasSection({ quinielas, conteos, predicciones, onQuitar }) {
       return fechaCreacionMs(b) - fechaCreacionMs(a)
     })
     .slice(0, MAX_TUS_QUINIELAS)
-  const principales = ordenadas.filter(q => metaPorId.get(q.id)?.estado !== 'finalizada')
+  const principales = ordenadas.filter(q => metaPorId.get(claveGuardada(q))?.estado !== 'finalizada')
   const colapsadas = (principales.length > 0 ? principales : ordenadas).slice(0, 3)
   const visibles = esMovil && !expandido ? colapsadas : ordenadas
   const hayMas = esMovil && ordenadas.length > colapsadas.length
@@ -422,9 +426,11 @@ function TusQuinielasSection({ quinielas, conteos, predicciones, onQuitar }) {
         </div>
       </div>
       <div className="tq-grid">
-        {visibles.map(q => (
+        {visibles.map(q => q.tipo === 'sorteo' ? (
+          <TuSorteoCard key={claveGuardada(q)} sorteo={q} onQuitar={onQuitar} />
+        ) : (
           <TusQuinielaCard
-            key={q.id}
+            key={claveGuardada(q)}
             q={q}
             predicciones={predicciones[q.id] ?? []}
             participantes={conteos[q.id] ?? 0}
@@ -640,6 +646,20 @@ export default function Home() {
         where('codigoAccesoLower', '==', limpio.toLowerCase()),
       ))
       if (snap.empty) {
+        const codigoSorteo = normalizarCodigoSorteo(limpio)
+        if (codigoSorteo) {
+          const indice = await getDoc(doc(db, 'codigosSorteoLiguilla', codigoSorteo))
+          if (indice.exists()) {
+            const sorteoSnap = await getDoc(doc(db, 'sorteosLiguilla', indice.data().sorteoId))
+            const sorteo = sorteoSnap.data()
+            if (sorteo?.estado === 'publicado') {
+              recordarMiQuiniela({ id: sorteoSnap.id, codigoAcceso: codigoSorteo, nombre: sorteo.nombre, tipo: 'sorteo' })
+              track('codigo_sorteo_exito', { sorteoId: sorteoSnap.id })
+              navigate(`/sorteo/${sorteoSnap.id}`)
+              return
+            }
+          }
+        }
         mostrarError('Código no encontrado. Verifica con quien te invitó.')
         track('codigo_busqueda_fallo')
         return
@@ -656,9 +676,9 @@ export default function Home() {
     }
   }
 
-  const quitarMiQuiniela = (id) => {
-    olvidarMiQuiniela(id)
-    setMisQuinielas(prev => prev.filter(q => q.id !== id))
+  const quitarMiQuiniela = (id, tipo) => {
+    olvidarMiQuiniela(id, tipo)
+    setMisQuinielas(prev => prev.filter(q => q.id !== id || q.tipo !== tipo))
   }
 
   const [, setTickVivo] = useState(0)
@@ -671,23 +691,31 @@ export default function Home() {
     const guardadas = leerMisQuinielasGuardadas()
     Promise.all([
       getDocs(query(collection(db, 'quinielas'), orderBy('creada', 'desc'), limit(10))),
-      Promise.all(guardadas.map(q => getDoc(doc(db, 'quinielas', q.id)).catch(() => null))),
+      Promise.all(guardadas.map(async guardada => {
+        const coleccion = guardada.tipo === 'sorteo' ? 'sorteosLiguilla' : 'quinielas'
+        try {
+          const snap = await getDoc(doc(db, coleccion, guardada.id))
+          if (!snap.exists()) return null
+          const datos = snap.data()
+          if (guardada.tipo === 'sorteo' && datos.estado !== 'publicado') return null
+          return { ...datos, id: snap.id, tipo: guardada.tipo }
+        } catch {
+          return null
+        }
+      })),
     ]).then(async ([qSnap, misSnaps]) => {
       // Públicas: solo las que el super admin marcó explícitamente como tal.
       // Todas las demás (incluidas las viejas sin este campo) son privadas por default.
       const publicas = qSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(q => q.privada === false)
       setQuinielasPublicas(publicas)
-      const porId = new Map(guardadas.map((q, idx) => [q.id, { guardada: q, idx }]))
-      const personales = misSnaps
-        .filter(s => s?.exists?.())
-        .map(s => ({ id: s.id, ...s.data(), _miOrden: porId.get(s.id)?.idx ?? 999 }))
-        .sort((a, b) => a._miOrden - b._miOrden)
+      const personales = misSnaps.filter(Boolean)
+      const quinielasPersonales = personales.filter(q => q.tipo !== 'sorteo')
       setMisQuinielas(personales)
       // Conteos de participantes por AGREGACIÓN (getCountFromServer): 1 lectura
       // por quiniela mostrada, en lugar de descargar la colección completa de
       // predicciones en cada visita (hallazgo H1: eso permitía agotar la cuota
       // gratuita de lecturas y tirar el sitio).
-      const idsConteo = [...new Set([...publicas.map(q => q.id), ...personales.map(q => q.id)])]
+      const idsConteo = [...new Set([...publicas.map(q => q.id), ...quinielasPersonales.map(q => q.id)])]
       const conteoMap = {}
       const prediccionesMap = {}
       await Promise.all([
@@ -699,7 +727,7 @@ export default function Home() {
         }),
         // Predicciones completas SOLO de tus quinielas guardadas (la tarjeta
         // "Tus quinielas" las necesita para calcular líder y puntos).
-        ...personales.map(async q => {
+        ...quinielasPersonales.map(async q => {
           try {
             const snap = await getDocs(query(collection(db, 'predicciones'), where('quinielaId', '==', q.id)))
             prediccionesMap[q.id] = snap.docs.map(d => d.data())

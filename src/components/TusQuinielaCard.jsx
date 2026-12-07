@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { datosTarjetaQuiniela } from '../utils/quinielaCard'
-import { asignarAliasQuiniela } from '../utils/misQuinielas'
+import { asignarAliasQuiniela, miEquipoSorteo } from '../utils/misQuinielas'
+import { bolsaSorteo } from '../utils/sorteoLiguilla'
 import { useDialog } from './Dialogs'
 
 function ShareIcon() {
@@ -25,9 +26,12 @@ function QuitarIcon() {
 }
 
 function compartirQuiniela(q) {
-  const url = `${window.location.origin}/quiniela/${q.id}`
+  const sorteo = q.tipo === 'sorteo'
+  const url = `${window.location.origin}/${sorteo ? 'sorteo' : 'quiniela'}/${q.id}`
   if (navigator.share) {
-    navigator.share({ text: `Entra a mi quiniela "${q.nombre}": ${url}` }).catch(() => {})
+    const texto = sorteo ? `Consulta el sorteo "${q.nombre}"${q.codigoAcceso ? ` con el código ${q.codigoAcceso}` : ''}: ${url}`
+      : `Entra a mi quiniela "${q.nombre}": ${url}`
+    navigator.share({ text: texto }).catch(() => {})
   } else if (navigator.clipboard) {
     navigator.clipboard.writeText(url).catch(() => {})
   }
@@ -254,6 +258,57 @@ export function TusQuinielaCard({ q, predicciones, participantes, onQuitar }) {
           <span className="tq-share-label">Compartir</span>
         </button>
         <button type="button" className="tq-quitar" onClick={handleQuitar} aria-label="Quitar de tus quinielas">
+          <QuitarIcon />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function TuSorteoCard({ sorteo, onQuitar }) {
+  const { confirmar } = useDialog()
+  const href = `/sorteo/${sorteo.id}`
+  const equipoId = miEquipoSorteo(sorteo.id)
+  const equipo = sorteo.torneo.equipos.find(equipo => equipo.id === equipoId)
+
+  const quitar = async () => {
+    const ok = await confirmar(`¿Quitar «${sorteo.nombre}» de tus quinielas guardadas?`,
+      { confirmar: 'Quitar', peligro: true })
+    if (ok) onQuitar?.(sorteo.id, 'sorteo')
+  }
+
+  return (
+    <div className="tq-card">
+      <Link to={href} className="tq-card-link">
+        <div className="tq-header">
+          <div style={{ minWidth: 0 }}>
+            <p className="tq-title">{sorteo.nombre}</p>
+            <p className="tq-meta">Sorteo de Liguilla · {sorteo.jugadores.length} participantes</p>
+          </div>
+          <Badge estado={sorteo.campeonId ? 'finalizada' : 'jugandose'} />
+        </div>
+        <div className="tq-banda tq-banda-sorteo">
+          <div>
+            <p className="tq-banda-label">Premio</p>
+            <p className="tq-banda-value">{bolsaSorteo(sorteo)} MXN</p>
+          </div>
+          {equipo && (
+            <div>
+              <p className="tq-banda-label">Tu equipo</p>
+              <p className="tq-banda-value">{equipo.nombre}</p>
+            </div>
+          )}
+        </div>
+      </Link>
+      <div className="tq-actions">
+        <Link to={href} className={`tq-cta ${sorteo.campeonId ? 'tq-cta--ghost' : 'tq-cta--solid'}`}>
+          {sorteo.campeonId ? 'Ver resultado' : 'Ver sorteo'}
+        </Link>
+        <button type="button" className="tq-share" onClick={() => compartirQuiniela(sorteo)} aria-label="Compartir sorteo">
+          <ShareIcon />
+          <span className="tq-share-label">Compartir</span>
+        </button>
+        <button type="button" className="tq-quitar" onClick={quitar} aria-label="Quitar sorteo de tus quinielas">
           <QuitarIcon />
         </button>
       </div>
