@@ -54,7 +54,7 @@ export function planMensajeDelDia(quiniela, ahora = new Date()) {
 // invalidan el caché. La previa conserva su rotación por día de CDMX.
 export function claveMensajeDelDia(quiniela, ahora = new Date(), link = '') {
   return JSON.stringify([
-    2, fechaMensajeDelDia(ahora), Math.floor(ahora.getTime() / RENOVACION_NOTICIAS_MS),
+    3, fechaMensajeDelDia(ahora), Math.floor(ahora.getTime() / RENOVACION_NOTICIAS_MS),
     quiniela.id, quiniela.nombre, quiniela.codigoAcceso, link,
     cierreToDate(quiniela.creada)?.getTime(), cierreToDate(quiniela.cierre)?.getTime(),
     !!quiniela.cerrada, !!quiniela.finalizada,
@@ -88,58 +88,48 @@ function construirInsight(plan, eventos, ahora) {
   const disponibles = equipos.filter(e => e.resultados.length >= 2)
   if (!disponibles.length) return null
 
-  const equipo = disponibles[enfoque % disponibles.length]
-  const muestra = `${equipo.resultados.length} partidos recientes finalizados de esta competencia`
+  const equipo = disponibles[(enfoque + Math.floor(plan.dia / 6)) % disponibles.length]
+  const muestra = `sus últimos ${equipo.resultados.length} partidos de esta competencia`
   const suma = campo => equipo.resultados.reduce((total, r) => total + r[campo], 0)
-  let dato, lectura, pregunta, usados = [equipo]
+  let dato, pregunta
   switch (enfoque) {
     case 0: {
-      const resumen = e => {
-        const g = e.resultados.filter(r => r.goles > r.enContra).length
-        const emp = e.resultados.filter(r => r.goles === r.enContra).length
-        const per = e.resultados.length - g - emp
-        return `${e.nombre}: ${g} con victoria, ${emp} con empate y ${per} con derrota en una muestra de ${e.resultados.length} partidos recientes de esta competencia.`
-      }
-      usados = disponibles
-      dato = disponibles.map(resumen).join(' ')
-      if (disponibles.some(e => e.resultados.some(r => r.penales))) dato += ' Los empates se cuentan antes de la tanda de penales.'
-      lectura = 'Comparen también a qué rivales enfrentaron: dos rachas similares pueden venir de calendarios muy distintos.'
-      pregunta = '¿La forma reciente les alcanza para elegir favorito o ven empate?'
+      // Un dato de forma por equipo. En tandas empatadas no se infiere victoria.
+      const victorias = equipo.resultados.filter(r => r.goles > r.enContra).length
+      dato = `${equipo.nombre} ganó ${victorias} de ${muestra}.`
+      pregunta = '¿Le alcanza la forma reciente para ganar o ven empate?'
       break
     }
     case 1:
       dato = `${equipo.nombre} sumó ${suma('goles')} goles a favor en ${muestra}.`
-      lectura = 'Para pensar el marcador, contrasten esa producción con los goles que viene recibiendo el rival.'
       pregunta = `¿Cuántos goles le ponen a ${equipo.nombre} en su pronóstico?`
       break
     case 2:
       dato = `${equipo.nombre} recibió ${suma('enContra')} goles en ${muestra}.`
-      lectura = 'Cruzar este dato con el ataque del rival ayuda a pensar si esperan un marcador corto o abierto.'
       pregunta = '¿Ven un marcador corto o un partido con varios goles?'
       break
     case 3: {
       const ceros = equipo.resultados.filter(r => r.enContra === 0).length
-      dato = `${equipo.nombre} terminó sin recibir gol en ${ceros} de ${muestra}.`
-      lectura = 'Este dato sirve para revisar cuántos goles le asignan al rival en su marcador.'
+      dato = `${equipo.nombre} dejó su portería en cero en ${ceros} de ${muestra}.`
       pregunta = `¿Creen que ${equipo.nombre} pueda terminar este partido sin recibir gol?`
       break
     }
     case 4: {
       const ambos = equipo.resultados.filter(r => r.goles > 0 && r.enContra > 0).length
-      dato = `En ${ambos} de ${muestra} de ${equipo.nombre}, ambos equipos marcaron.`
-      lectura = 'Si esperan goles de ambos, piensen también si alguno tiene argumentos para llevarse la victoria.'
+      dato = `En ${ambos} de los últimos ${equipo.resultados.length} partidos de ${equipo.nombre} en esta competencia, ambos equipos marcaron.`
       pregunta = '¿Esta vez anotan los dos o alguien se queda en cero?'
       break
     }
     default: {
       const ultimo = equipo.resultados[0]
-      dato = `El ${formatoFecha.format(new Date(ultimo.fecha))}, ${equipo.nombre} terminó ${ultimo.goles}-${ultimo.enContra} ante ${ultimo.rival}, ${ultimo.esLocal ? 'como local' : 'como visitante'}, en esta competencia.`
-      if (ultimo.penales) dato += ' Ese marcador no incluye la tanda de penales.'
-      lectura = 'Revisen también quién fue el rival y dónde se jugó antes de trasladar ese resultado al pronóstico de hoy.'
-      pregunta = '¿Qué pesa más en su elección: el último resultado o la trayectoria reciente?'
+      dato = `${equipo.nombre} viene de un ${ultimo.goles}-${ultimo.enContra} ante ${ultimo.rival} en esta competencia${ultimo.penales ? ', sin contar la tanda de penales' : ''}.`
+      pregunta = '¿El último resultado les cambia el favorito o el marcador?'
     }
   }
-  return { dato, lectura, pregunta, fuentes: fuentesEquipos(usados, recientes, partido) }
+  return {
+    dato, pregunta, fuentes: fuentesEquipos([equipo], recientes, partido),
+    detalleFuente: `ESPN. Muestra de hasta cinco partidos finalizados de esta competencia en los últimos 90 días. Los marcadores publicados pueden incluir prórroga; no se suman las tandas de penales.`,
+  }
 }
 
 const PREGUNTAS_CALENDARIO = [
@@ -151,10 +141,20 @@ const PREGUNTAS_CALENDARIO = [
   '¿Es su partido más claro de la jornada o el que más dudas les genera?',
 ]
 const ENTRADAS = [
-  'La jornada empieza en el grupo', 'Un dato para pensar la quiniela',
-  'Pongamos este cruce sobre la mesa', 'La previa de hoy',
-  'Un minuto para afinar el pronóstico', 'Hoy miramos este partido',
-  'Antes de elegir el marcador',
+  '¡Que tu pronóstico grite gol esta jornada!',
+  '¡Un marcador bien pensado puede hacer la diferencia!',
+  '¡La suerte también juega, pero tu análisis cuenta!',
+  '¡Es momento de ponerle futbol a tu pronóstico!',
+  '¡Que empiece la emoción desde nuestra quiniela!',
+  '¡Tu intuición también tiene lugar en la cancha!',
+  '¡Afina tu marcador y juega esta jornada con todo!',
+  '¡El siguiente acierto puede ser el tuyo!',
+  '¡Cada partido trae una nueva oportunidad de acertar!',
+  '¡Pon a jugar tu conocimiento de futbol!',
+  '¡Que la jornada nos encuentre con los pronósticos listos!',
+  '¡Un buen pronóstico también se prepara antes del silbatazo!',
+  '¡Acierta con cabeza y disfruta la jornada!',
+  '¡La emoción del futbol también se vive en la quiniela!',
 ]
 
 export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [], noticias = [], linkJugadores = '' } = {}) {
@@ -162,38 +162,42 @@ export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [],
   if (plan.estado !== 'abierta') return plan
   const { partido, cierre, fecha } = plan
   const insight = construirInsight(plan, eventos, ahora)
-  const actualidad = seleccionarNoticiasEquipos(partido, noticias, { ahora, eventos })
+  // Se usa el titular completo o se descarta: recortarlo podría borrar una
+  // negación o una condición. Una noticia de disponibilidad tiene prioridad;
+  // el resto se usa si no contamos con una estadística verificada.
+  const candidata = seleccionarNoticiasEquipos(partido, noticias, { ahora, eventos, maxPalabras: 22, maximo: 1 })[0]
+  const noticia = candidata && (candidata.prioridad > 0 || !insight) ? candidata : null
   const fechaPartido = cierreToDate(partido.hora)
-  const dato = insight?.dato ?? (fechaPartido
-    ? `Este cruce está programado para el ${formatoFecha.format(fechaPartido)} a las ${formatoHora.format(fechaPartido)} (hora CDMX).`
-    : 'Este cruce forma parte de nuestra quiniela. Es momento de comparar a los dos equipos antes de elegir el resultado.')
+  const dato = noticia?.titulo ?? insight?.dato ?? (fechaPartido
+    ? `El partido está programado para el ${formatoFecha.format(fechaPartido)} a las ${formatoHora.format(fechaPartido)} (CDMX).`
+    : `Esta quiniela incluye ${quiniela.partidos.length} ${quiniela.partidos.length === 1 ? 'partido' : 'partidos'}.`)
   const esHoy = cierre && fechaMensajeDelDia(cierre) === fecha
   const avisoCierre = cierre
-    ? `⏳ ${esHoy ? '¡Hoy cierra la quiniela!' : 'Cierre de captura:'} ${formatoFecha.format(cierre)} a las ${formatoHora.format(cierre)} (hora CDMX).`
-    : '⏳ La captura está abierta. Aprovechen para preparar sus pronósticos.'
+    ? `⏳ La quiniela cierra ${esHoy ? 'hoy' : `el ${formatoFecha.format(cierre)}`} a las ${formatoHora.format(cierre)} (CDMX).`
+    : '⏳ La captura está abierta. ¡Registren sus pronósticos!'
   const enlace = linkJugadores || `https://quinielapp.fun/quiniela/${encodeURIComponent(quiniela.id)}`
-  const fuentes = insight?.fuentes ?? []
+  const fuentes = noticia ? [{ nombre: 'ESPN · Nota original', url: noticia.url }] : insight?.fuentes ?? []
+  const pregunta = noticia ? '¿Esta noticia les cambia el favorito o el marcador?'
+    : insight?.pregunta ?? PREGUNTAS_CALENDARIO[plan.enfoque]
+  const tipoContenido = noticia ? 'noticia' : insight ? 'estadistica' : 'calendario'
+  const detalleFuente = noticia
+    ? `Reporte de ESPN publicado el ${formatoFecha.format(new Date(noticia.publicada))} a las ${formatoHora.format(new Date(noticia.publicada))} (CDMX). Se conserva el titular original.`
+    : insight?.detalleFuente ?? 'Información del calendario registrada por el organizador de esta quiniela.'
   const texto = [
-    `⚽ *${quiniela.nombre}*`,
-    `📅 ${formatoFecha.format(ahora)} · ${ENTRADAS[plan.dia % ENTRADAS.length]}`,
-    '', avisoCierre, '',
-    `👀 *${partido.local} vs. ${partido.visitante}*`, dato,
-    '', `💡 ${insight?.lectura ?? 'Antes de decidir, comparen resultados recientes y revisen las bajas confirmadas. Un nombre conocido no cuenta toda la historia.'}`,
-    ...(actualidad.length ? [
-      '', '📰 *Noticias recientes, reportadas por ESPN*',
-      ...actualidad.flatMap(n => [
-        `• ${formatoFecha.format(new Date(n.publicada))}, ${formatoHora.format(new Date(n.publicada))} (CDMX): ${n.titulo}`,
-        n.url,
-      ]),
-    ] : []),
-    '', `💬 ${insight?.pregunta ?? PREGUNTAS_CALENDARIO[plan.enfoque]}`,
-    '', 'Si ya capturaron, compartan su lectura en el grupo. Si todavía no, aquí pueden registrar sus pronósticos:', enlace,
-    ...(quiniela.codigoAcceso ? [`🔑 Código: ${quiniela.codigoAcceso}`] : []),
-    '', ...(fuentes.length
-      ? ['📊 Fuente: ESPN. Muestra de los últimos 90 días en esta competencia; no representa todos sus torneos.', ...fuentes.map(f => f.url)]
-      : ['📋 Fuente: calendario de esta quiniela.']),
-  ].join('\n')
-  return { estado: 'abierta', fecha, texto, fuentes, noticias: actualidad, conDatos: !!insight, partido: `${partido.local} vs. ${partido.visitante}` }
+    `⚽ ${ENTRADAS[plan.dia % ENTRADAS.length]}`,
+    avisoCierre,
+    `👀 *${partido.local} vs. ${partido.visitante}:* ${dato}`,
+    `💬 ${pregunta}`,
+    [
+      'Si todavía no han capturado, aquí pueden registrar sus pronósticos:', enlace,
+      ...(quiniela.codigoAcceso ? [`🔑 Código: ${quiniela.codigoAcceso}`] : []),
+    ].join('\n'),
+  ].join('\n\n')
+  return {
+    estado: 'abierta', fecha, texto, fuentes, detalleFuente, tipoContenido,
+    noticias: noticia ? [noticia] : [], conDatos: tipoContenido === 'estadistica',
+    partido: `${partido.local} vs. ${partido.visitante}`,
+  }
 }
 
 const cacheCalendarios = new Map()

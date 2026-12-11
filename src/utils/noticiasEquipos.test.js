@@ -106,6 +106,14 @@ describe('noticias recientes de los equipos', () => {
     expect(noticias).toHaveLength(1)
     expect(noticias[0].publicada).toBe('2026-12-11T17:00:00.000Z')
   })
+
+  it('permite seleccionar una sola noticia corta sin truncar titulares', () => {
+    const largas = articulo(1, { headline: 'Azul confirma una baja por lesión: ' + 'más información importante '.repeat(6) })
+    const noticias = seleccionar([largas, articulo(2), articulo(3, { headline: 'Azul confirma el regreso de su portero a la convocatoria' })], { maxPalabras: 22, maximo: 1 })
+    expect(noticias).toHaveLength(1)
+    expect(noticias[0].id).toBe('2')
+    expect(noticias[0].titulo).toBe(articulo(2).headline)
+  })
 })
 
 describe('consulta del feed ESPN en español', () => {

@@ -104,7 +104,7 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
       <header className="admin-daily-message-heading">
         <div>
           <h3 id={tituloId}><Icono nombre="calendar" /> Mensaje del día</h3>
-          <p>Una previa para todo el grupo: recordatorio, estadísticas y noticias recientes para pensar la quiniela.</p>
+          <p>Listo para WhatsApp: un recordatorio, un solo dato o noticia y una pregunta para el grupo.</p>
         </div>
         <time className="admin-daily-message-date" dateTime={plan.fecha}>
           {new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' }).format(ahora)}
@@ -118,14 +118,13 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
       ) : datos?.texto ? (
         <>
           <div className="admin-daily-message-meta">
-            <span>{datos.noticias.length ? (datos.conDatos ? 'Datos y noticias de ESPN' : 'Con noticias de ESPN') : datos.conDatos ? 'Con datos de ESPN' : 'Con el calendario de tu quiniela'}</span>
+            <span>{datos.tipoContenido === 'noticia' ? 'Noticia de ESPN' : datos.conDatos ? 'Dato de ESPN' : 'Calendario de tu quiniela'}</span>
             <span>Cambia cada día · Hora CDMX</span>
           </div>
           {datos.noticiasConsultadas && (
             <div className="admin-daily-message-news-status">
               <p>{datos.noticiasFallidas ? 'No se pudieron consultar las noticias. Conservamos los datos disponibles.'
-                : datos.noticias.length ? 'Titulares de las últimas 72 horas, con fecha y enlace a la nota original.'
-                  : 'No se encontraron noticias de estos equipos en las últimas 72 horas.'}</p>
+                : 'La fuente y sus detalles se consultan aquí en la app.'}</p>
               <button type="button" className="admin-daily-message-refresh" onClick={actualizar}>
                 <Icono nombre="refresh" size={14} /> Actualizar noticias
               </button>
@@ -142,6 +141,15 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
             <Icono nombre={copiado === datos.texto ? 'check' : 'copy'} />
             {copiado === datos.texto ? 'Copiado al portapapeles' : 'Copiar mensaje del día'}
           </button>
+          <details className="admin-daily-message-source" key={datos.texto}>
+            <summary>Ver fuente del {datos.tipoContenido === 'noticia' ? 'reporte' : 'dato'}</summary>
+            <div>
+              <p>{datos.detalleFuente}</p>
+              {datos.fuentes.map(fuente => (
+                <a key={fuente.url} href={fuente.url} target="_blank" rel="noopener noreferrer">{fuente.nombre} ↗</a>
+              ))}
+            </div>
+          </details>
           <p className={`admin-daily-message-note${copiaFallida ? ' is-error' : ''}`} role="status">
             {copiaFallida ? 'No se pudo copiar. Selecciona el texto del mensaje y cópialo manualmente.' : 'Una nueva previa cada día hasta el cierre. Actualiza las noticias antes de compartir.'}
           </p>

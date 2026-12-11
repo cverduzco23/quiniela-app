@@ -72,16 +72,17 @@ describe('edición diaria del mensaje de la quiniela', () => {
   it('incluye cierre en CDMX, código, enlace y una invitación para todos', () => {
     const datos = crearMensajeDelDia(quiniela, { ahora, eventos, linkJugadores: 'https://quinielapp.fun/quiniela/grupo' })
     expect(datos.conDatos).toBe(true)
-    expect(datos.texto).toContain('13 de diciembre a las 7:00 p.m. (hora CDMX)')
+    expect(datos.texto).toContain('cierra el 13 de diciembre a las 7:00 p.m. (CDMX)')
     expect(datos.texto).toContain('🔑 Código: AMIGOS')
-    expect(datos.texto).toContain('Si ya capturaron, compartan su lectura en el grupo.')
+    expect(datos.texto).toContain('Si todavía no han capturado, aquí pueden registrar sus pronósticos:')
     expect(datos.texto).toContain('https://quinielapp.fun/quiniela/grupo')
-    expect(datos.texto).toContain('Fuente: ESPN')
+    expect(datos.texto).not.toContain('Fuente: ESPN')
+    expect(datos.detalleFuente).toContain('ESPN')
     expect(datos.fuentes.every(f => f.url.startsWith('https://www.espn.com/'))).toBe(true)
   })
 
   it('destaca el último día sin invitar a capturar después del cierre', () => {
-    expect(crearMensajeDelDia(quiniela, { ahora: new Date('2026-12-13T18:00:00Z') }).texto).toContain('¡Hoy cierra la quiniela!')
+    expect(crearMensajeDelDia(quiniela, { ahora: new Date('2026-12-13T18:00:00Z') }).texto).toContain('La quiniela cierra hoy')
     expect(crearMensajeDelDia(quiniela, { ahora: new Date('2026-12-14T01:00:00Z') }).texto).toBeUndefined()
   })
 
@@ -119,7 +120,8 @@ describe('datos verificables para el mensaje', () => {
     ]) {
       expect(datos.conDatos).toBe(false)
       expect(datos.fuentes).toEqual([])
-      expect(datos.texto).toContain('Fuente: calendario de esta quiniela.')
+      expect(datos.tipoContenido).toBe('calendario')
+      expect(datos.detalleFuente).toContain('organizador de esta quiniela')
       expect(datos.texto).not.toContain('Fuente: ESPN')
       expect(datos.texto).not.toContain('Invalid Date')
     }
@@ -155,7 +157,7 @@ describe('datos verificables para el mensaje', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it('incluye noticias con fecha y URL en el texto completo que se copia al grupo', () => {
+  it('usa solo la noticia y deja fecha, fuente y detalles fuera del texto de WhatsApp', () => {
     const noticias = [{
       id: 1, headline: 'Azul confirma una baja por lesión para la próxima jornada', published: '2026-12-11T17:00:00Z',
       categories: [{ type: 'team', teamId: 10, sportId: 600, description: 'Azul' }],
@@ -163,12 +165,64 @@ describe('datos verificables para el mensaje', () => {
     }]
     const datos = crearMensajeDelDia(quiniela, { ahora, eventos, noticias })
     expect(datos.noticias).toHaveLength(1)
-    expect(datos.texto).toContain('Noticias recientes, reportadas por ESPN')
-    expect(datos.texto).toContain('11 de diciembre, 11:00 a.m. (CDMX)')
     expect(datos.texto).toContain(noticias[0].headline)
-    expect(datos.texto).toContain(noticias[0].links.web.href)
-    expect(datos.conDatos).toBe(true)
-    expect(datos.texto).toContain('Fuente: ESPN. Muestra')
+    expect(datos.texto).not.toContain(noticias[0].links.web.href)
+    expect(datos.texto).not.toContain('ganó')
+    expect(datos.texto).not.toContain('💡')
+    expect(datos.conDatos).toBe(false)
+    expect(datos.tipoContenido).toBe('noticia')
+    expect(datos.detalleFuente).toContain('11 de diciembre a las 11:00 a.m. (CDMX)')
+    expect(datos.fuentes).toEqual([{ nombre: 'ESPN · Nota original', url: noticias[0].links.web.href }])
+    expect(datos.texto).toContain('¿Esta noticia les cambia el favorito o el marcador?')
+    expect(datos.texto.match(/https:\/\/\S+/g)).toHaveLength(1)
+  })
+
+  it('genera cinco bloques breves con una sola estadística y el cierre aprobado', () => {
+    const q = { ...quiniela, cierre: '2027-01-01T00:00:00Z', partidos: [{ ...partido, hora: '2027-01-02T00:00:00Z' }] }
+    for (let dia = 11; dia <= 16; dia++) {
+      const datos = crearMensajeDelDia(q, { ahora: new Date(`2026-12-${dia}T18:00:00Z`), eventos })
+      const bloques = datos.texto.split('\n\n')
+      expect(bloques).toHaveLength(5)
+      expect(bloques[0]).toMatch(/^⚽ ¡.+!$/)
+      expect(bloques[1]).toMatch(/^⏳ La quiniela cierra /)
+      expect(bloques[2]).toMatch(/^👀 \*Azul vs\. Verde:\* /)
+      expect(bloques[2]).not.toContain('\n')
+      expect(bloques[3]).toMatch(/^💬 ¿.+\?$/)
+      expect(bloques[4]).toBe('Si todavía no han capturado, aquí pueden registrar sus pronósticos:\nhttps://quinielapp.fun/quiniela/grupo\n🔑 Código: AMIGOS')
+      expect(datos.texto.trim().split(/\s+/).length).toBeLessThanOrEqual(80)
+      expect(datos.fuentes).toHaveLength(1)
+      expect(datos.noticias).toEqual([])
+      expect(datos.texto.match(/https:\/\/\S+/g)).toHaveLength(1)
+    }
+  })
+
+  it('elige una sola noticia real aunque haya varias y conserva el titular completo', () => {
+    const noticias = [
+      { id: 1, headline: 'Azul confirma una baja por lesión para la próxima jornada', published: '2026-12-11T17:00:00Z',
+        categories: [{ type: 'team', teamId: 10, sportId: 600 }], links: { web: { href: 'https://www.espn.com.mx/futbol/mexico/nota/_/id/1/baja-azul' } } },
+      { id: 2, headline: 'Verde recupera a su delantero para la próxima jornada', published: '2026-12-11T16:00:00Z',
+        categories: [{ type: 'team', teamId: 20, sportId: 600 }], links: { web: { href: 'https://www.espn.com.mx/futbol/mexico/nota/_/id/2/regreso-verde' } } },
+    ]
+    const datos = crearMensajeDelDia(quiniela, { ahora, eventos, noticias })
+    expect(datos.noticias).toHaveLength(1)
+    expect(datos.texto).toContain(noticias[0].headline)
+    expect(datos.texto).not.toContain(noticias[1].headline)
+    expect(datos.texto.split('\n\n')).toHaveLength(5)
+    expect(datos.texto.trim().split(/\s+/).length).toBeLessThanOrEqual(80)
+  })
+
+  it('prefiere una estadística a una noticia genérica y no recorta titulares largos', () => {
+    const noticia = {
+      id: 1, headline: 'Azul presenta las calificaciones del último partido', published: '2026-12-11T17:00:00Z',
+      categories: [{ type: 'team', teamId: 10, sportId: 600 }],
+      links: { web: { href: 'https://www.espn.com.mx/futbol/mexico/nota/_/id/1/nota' } },
+    }
+    expect(crearMensajeDelDia(quiniela, { ahora, eventos, noticias: [noticia] }).tipoContenido).toBe('estadistica')
+    const larga = { ...noticia, headline: 'Azul confirma una baja por lesión: ' + 'más información importante '.repeat(6) }
+    const datos = crearMensajeDelDia(quiniela, { ahora, eventos, noticias: [larga] })
+    expect(datos.tipoContenido).toBe('estadistica')
+    expect(datos.texto).not.toContain('Azul confirma una baja')
+    expect(datos.texto).not.toContain('…')
   })
 
   it('un fallo de noticias conserva las estadísticas y un fallo estadístico conserva las noticias', async () => {

@@ -10950,6 +10950,11 @@ button.admin-account-data-row {
 .admin-daily-message-copy { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 14px; border: 1px solid var(--green); border-radius: var(--control-radius); background: var(--green); color: #07120A; font-family: var(--font-sans); font-size: 13px; font-weight: 800; cursor: pointer; transition: background .15s, border-color .15s; }
 .admin-daily-message-copy:hover { border-color: var(--green-light); background: var(--green-light); }
 .admin-daily-message-copy.is-copied { border-color: rgba(34,197,94,.3); background: var(--green-bg); color: var(--green-light); }
+.admin-daily-message-source { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(6,12,24,0.55); }
+.admin-daily-message-source summary { display: list-item; min-height: 44px; padding: 12px 14px; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.admin-daily-message-source > div { padding: 0 14px 14px; }
+.admin-daily-message-source p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-daily-message-source a { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; padding-top: 6px; color: var(--green-light); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .admin-daily-message-note { margin-top: 9px; color: var(--muted); font-size: 11px; line-height: 1.6; text-align: center; }
 .admin-daily-message-note.is-error { color: #FCA5A5; }
 .admin-daily-message-state { padding: 22px 16px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: rgba(6,12,24,.55); }
@@ -10960,6 +10965,8 @@ button.admin-account-data-row {
 .admin-daily-message-retry button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--card-light); color: var(--text); font-family: var(--font-sans); font-size: 12px; font-weight: 700; cursor: pointer; }
 .admin-daily-message-copy:focus-visible,
 .admin-daily-message-refresh:focus-visible,
+.admin-daily-message-source summary:focus-visible,
+.admin-daily-message-source a:focus-visible,
 .admin-daily-message-preview:focus-visible,
 .admin-daily-message-retry button:focus-visible { outline: 2px solid var(--green-light); outline-offset: 3px; }
 @media (min-width: 960px) {

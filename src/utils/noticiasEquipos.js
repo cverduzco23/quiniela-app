@@ -47,7 +47,9 @@ function identidadesEquipos(partido, eventos) {
 
 // Los titulares se citan como reportes de ESPN. No se infiere una baja para
 // el próximo partido ni se transforma un rumor en una confirmación.
-export function seleccionarNoticiasEquipos(partido, articulos, { ahora = new Date(), eventos = [] } = {}) {
+export function seleccionarNoticiasEquipos(partido, articulos, {
+  ahora = new Date(), eventos = [], maxPalabras = Infinity, maximo = 2,
+} = {}) {
   if (!esLigaESPN(partido?.ligaId) || !Array.isArray(articulos)) return []
   const equipos = identidadesEquipos(partido, eventos)
   const vistos = new Set()
@@ -59,7 +61,8 @@ export function seleccionarNoticiasEquipos(partido, articulos, { ahora = new Dat
     const url = urlNoticia(articulo.links?.web?.href)
     if (!Number.isFinite(publicada) || publicada > ahora.getTime() ||
       ahora.getTime() - publicada > VENTANA_NOTICIAS_MS ||
-      !url || titulo.length < 12 || titulo.length > 220 || /[¿?]/.test(titulo)) return []
+      !url || titulo.length < 12 || titulo.length > 220 ||
+      titulo.split(/\s+/).length > maxPalabras || /[¿?]/.test(titulo)) return []
     const categorias = Array.isArray(articulo.categories)
       ? articulo.categories.filter(c => c && typeof c === 'object') : []
     const ligaCoincide = categorias.some(c => {
@@ -93,6 +96,7 @@ export function seleccionarNoticiasEquipos(partido, articulos, { ahora = new Dat
   }).sort((a, b) => b.prioridad - a.prioridad || new Date(b.publicada) - new Date(a.publicada))
   if (!candidatas.length) return []
   const primera = candidatas[0]
+  if (maximo === 1) return [primera]
   const segunda = candidatas.slice(1).find(n => n.equipos.some(e => !primera.equipos.includes(e))) ?? candidatas[1]
   return segunda ? [primera, segunda] : [primera]
 }
