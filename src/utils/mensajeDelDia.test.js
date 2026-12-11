@@ -93,7 +93,8 @@ describe('edición diaria del mensaje de la quiniela', () => {
     ]
     for (const cambio of cambios) expect(claveMensajeDelDia({ ...quiniela, ...cambio }, ahora)).not.toBe(clave)
     expect(claveMensajeDelDia(quiniela, new Date('2026-12-12T18:00:00Z'))).not.toBe(clave)
-    expect(claveMensajeDelDia(quiniela, new Date('2026-12-11T20:00:00Z'))).toBe(clave)
+    expect(claveMensajeDelDia(quiniela, new Date('2026-12-11T18:30:00Z'))).toBe(clave)
+    expect(claveMensajeDelDia(quiniela, new Date('2026-12-11T19:00:00Z'))).not.toBe(clave)
   })
 })
 
@@ -125,11 +126,11 @@ describe('datos verificables para el mensaje', () => {
   })
 
   it('obtiene resultados por liga y mes sin necesitar un servidor ni una llave privada', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ events: eventos }) })
+    const fetchImpl = vi.fn(async url => ({ ok: true, json: async () => url.includes('/news?') ? { articles: [] } : { events: eventos } }))
     const q = { ...quiniela, partidos: [{ ...partido, ligaId: 'test.liga' }] }
     const datos = await obtenerMensajeDelDia(q, { ahora, fetchImpl })
     expect(datos.conDatos).toBe(true)
-    expect(fetchImpl).toHaveBeenCalledTimes(3)
+    expect(fetchImpl).toHaveBeenCalledTimes(4)
     expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
       expect.stringContaining('test.liga/scoreboard?dates=202612'),
       expect.stringContaining('test.liga/scoreboard?dates=202611'),
@@ -152,5 +153,52 @@ describe('datos verificables para el mensaje', () => {
     expect((await obtenerMensajeDelDia({ ...quiniela, cerrada: true }, { ahora, fetchImpl })).estado).toBe('cerrada')
     await obtenerMensajeDelDia({ ...quiniela, partidos: [{ ...partido, ligaId: '' }] }, { ahora, fetchImpl })
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('incluye noticias con fecha y URL en el texto completo que se copia al grupo', () => {
+    const noticias = [{
+      id: 1, headline: 'Azul confirma una baja por lesión para la próxima jornada', published: '2026-12-11T17:00:00Z',
+      categories: [{ type: 'team', teamId: 10, sportId: 600, description: 'Azul' }],
+      links: { web: { href: 'https://www.espn.com.mx/futbol/mexico/nota/_/id/1/baja-azul' } },
+    }]
+    const datos = crearMensajeDelDia(quiniela, { ahora, eventos, noticias })
+    expect(datos.noticias).toHaveLength(1)
+    expect(datos.texto).toContain('Noticias recientes, reportadas por ESPN')
+    expect(datos.texto).toContain('11 de diciembre, 11:00 a.m. (CDMX)')
+    expect(datos.texto).toContain(noticias[0].headline)
+    expect(datos.texto).toContain(noticias[0].links.web.href)
+    expect(datos.conDatos).toBe(true)
+    expect(datos.texto).toContain('Fuente: ESPN. Muestra')
+  })
+
+  it('un fallo de noticias conserva las estadísticas y un fallo estadístico conserva las noticias', async () => {
+    const noticia = {
+      id: 1, headline: 'Azul confirma una baja por lesión para la próxima jornada', published: '2026-12-11T17:00:00Z',
+      categories: [
+        { type: 'team', description: 'Azul', sportId: 600 },
+        { type: 'league', league: { links: { web: { leagues: { href: 'https://www.espn.com.mx/futbol/liga/_/nombre/solo.noticias' } } } } },
+      ],
+      links: { web: { href: 'https://www.espn.com.mx/futbol/mexico/nota/_/id/1/baja-azul' } },
+    }
+    const soloDatos = await obtenerMensajeDelDia({ ...quiniela, partidos: [{ ...partido, ligaId: 'solo.datos' }] }, {
+      ahora, fetchImpl: vi.fn(async url => {
+        if (url.includes('/news?')) throw new Error('Sin noticias')
+        return { ok: true, json: async () => ({ events: eventos }) }
+      }),
+    })
+    expect(soloDatos.conDatos).toBe(true)
+    expect(soloDatos.noticiasFallidas).toBe(true)
+    expect(soloDatos.noticias).toEqual([])
+    const soloNoticias = await obtenerMensajeDelDia({ ...quiniela, partidos: [{ ...partido, ligaId: 'solo.noticias' }] }, {
+      ahora, fetchImpl: vi.fn(async url => {
+        if (!url.includes('/news?')) throw new Error('Sin resultados')
+        return { ok: true, json: async () => ({ articles: [noticia] }) }
+      }),
+    })
+    expect(soloNoticias.conDatos).toBe(false)
+    expect(soloNoticias.consultaFallida).toBe(true)
+    expect(soloNoticias.noticiasFallidas).toBe(false)
+    expect(soloNoticias.noticias).toHaveLength(1)
+    expect(soloNoticias.texto).toContain(noticia.headline)
   })
 })

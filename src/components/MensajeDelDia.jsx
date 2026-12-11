@@ -6,6 +6,7 @@ function Icono({ nombre, size = 16 }) {
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {nombre === 'copy' ? <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></>
         : nombre === 'check' ? <path d="m5 12 4 4L19 6" />
+          : nombre === 'refresh' ? <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6.1 6a8 8 0 0 1 13 2L20 12M4 12l.9 4a8 8 0 0 0 13 2" /></>
           : <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 11h18M8 15h3M8 18h6" /></>}
     </svg>
   )
@@ -55,17 +56,17 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
     if (plan.estado !== 'abierta') return
     let vigente = true
     const guardado = leerEdicion(storageKey, clave)
-    const cargar = guardado ? Promise.resolve(guardado) : obtenerMensajeDelDia(quiniela, { ahora, linkJugadores })
+    const cargar = guardado ? Promise.resolve(guardado) : obtenerMensajeDelDia(quiniela, { ahora, linkJugadores, refrescarNoticias: intento > 0 })
     cargar.then(edicion => {
       if (!vigente) return
       setResuelto({ clave, datos: edicion })
-      if (!edicion.consultaFallida) {
+      if (!edicion.consultaFallida && !edicion.noticiasFallidas) {
         try { localStorage.setItem(storageKey, JSON.stringify({ clave, datos: edicion })) } catch { /* El mensaje funciona sin almacenamiento. */ }
       }
     })
     return () => { vigente = false }
-    // La clave incluye los campos usados y el día. El reloj solo vuelve a
-    // consultar al cambiar esa edición, no cada treinta segundos.
+    // La clave incluye los campos usados, el día y la renovación horaria.
+    // El reloj solo consulta al cambiar esa edición, no cada treinta segundos.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave, intento, plan.estado, storageKey])
 
@@ -74,6 +75,13 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
     const timer = window.setTimeout(() => setCopiado(''), 2500)
     return () => window.clearTimeout(timer)
   }, [copiado])
+
+  const actualizar = () => {
+    try { localStorage.removeItem(storageKey) } catch { /* El caché es opcional. */ }
+    setResuelto(null)
+    setAhora(new Date())
+    setIntento(n => n + 1)
+  }
 
   const copiar = async () => {
     const momento = new Date()
@@ -96,7 +104,7 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
       <header className="admin-daily-message-heading">
         <div>
           <h3 id={tituloId}><Icono nombre="calendar" /> Mensaje del día</h3>
-          <p>Una previa para todo el grupo: recordatorio, un dato y una pregunta para pensar la quiniela.</p>
+          <p>Una previa para todo el grupo: recordatorio, estadísticas y noticias recientes para pensar la quiniela.</p>
         </div>
         <time className="admin-daily-message-date" dateTime={plan.fecha}>
           {new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' }).format(ahora)}
@@ -106,18 +114,28 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
       {estado ? (
         <div className="admin-daily-message-state" role="status"><strong>{estado[0]}</strong><p>{estado[1]}</p></div>
       ) : cargando ? (
-        <div className="admin-daily-message-state" role="status"><strong>Preparando la previa de hoy…</strong><p>Consultando los resultados recientes de los equipos.</p></div>
+        <div className="admin-daily-message-state" role="status"><strong>Preparando la previa de hoy…</strong><p>Consultando resultados y noticias recientes de los equipos.</p></div>
       ) : datos?.texto ? (
         <>
           <div className="admin-daily-message-meta">
-            <span>{datos.conDatos ? 'Con datos de ESPN' : 'Con el calendario de tu quiniela'}</span>
+            <span>{datos.noticias.length ? (datos.conDatos ? 'Datos y noticias de ESPN' : 'Con noticias de ESPN') : datos.conDatos ? 'Con datos de ESPN' : 'Con el calendario de tu quiniela'}</span>
             <span>Cambia cada día · Hora CDMX</span>
           </div>
+          {datos.noticiasConsultadas && (
+            <div className="admin-daily-message-news-status">
+              <p>{datos.noticiasFallidas ? 'No se pudieron consultar las noticias. Conservamos los datos disponibles.'
+                : datos.noticias.length ? 'Titulares de las últimas 72 horas, con fecha y enlace a la nota original.'
+                  : 'No se encontraron noticias de estos equipos en las últimas 72 horas.'}</p>
+              <button type="button" className="admin-daily-message-refresh" onClick={actualizar}>
+                <Icono nombre="refresh" size={14} /> Actualizar noticias
+              </button>
+            </div>
+          )}
           <pre className="admin-daily-message-preview" tabIndex={0} aria-label="Mensaje del día listo para copiar">{datos.texto}</pre>
           {datos.consultaFallida && (
             <div className="admin-daily-message-retry" role="status">
-              <p>ESPN no respondió. Puedes compartir esta previa del calendario o volver a consultar los datos.</p>
-              <button type="button" onClick={() => { setResuelto(null); setIntento(n => n + 1) }}>Reintentar</button>
+              <p>No se pudieron consultar los resultados de ESPN. Puedes compartir la previa con la información disponible o reintentar.</p>
+              <button type="button" onClick={actualizar}>Reintentar</button>
             </div>
           )}
           <button type="button" className={`admin-daily-message-copy${copiado === datos.texto ? ' is-copied' : ''}`} onClick={copiar}>
@@ -125,7 +143,7 @@ export function MensajeDelDia({ quiniela, linkJugadores }) {
             {copiado === datos.texto ? 'Copiado al portapapeles' : 'Copiar mensaje del día'}
           </button>
           <p className={`admin-daily-message-note${copiaFallida ? ' is-error' : ''}`} role="status">
-            {copiaFallida ? 'No se pudo copiar. Selecciona el texto del mensaje y cópialo manualmente.' : 'Cópialo y compártelo en tu grupo. Una nueva edición diaria hasta el cierre.'}
+            {copiaFallida ? 'No se pudo copiar. Selecciona el texto del mensaje y cópialo manualmente.' : 'Una nueva previa cada día hasta el cierre. Actualiza las noticias antes de compartir.'}
           </p>
         </>
       ) : null}

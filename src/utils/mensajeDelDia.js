@@ -1,6 +1,7 @@
 import { cierreToDate } from './cierre'
 import { esLigaESPN, normalizarEquipo } from './espn'
 import { cargarMesFormaEquipos, consultarCalendarioForma, ultimosCincoPorEquipo } from './formaEquipos'
+import { consultarNoticiasESPN, RENOVACION_NOTICIAS_MS, seleccionarNoticiasEquipos } from './noticiasEquipos'
 
 export const ZONA_MENSAJE = 'America/Mexico_City'
 const DIA_MS = 86400000
@@ -49,10 +50,12 @@ export function planMensajeDelDia(quiniela, ahora = new Date()) {
   }
 }
 
-// Cambiar el calendario, el cierre o el acceso invalida la edición guardada.
+// El calendario, el cierre, el acceso y la renovación horaria de noticias
+// invalidan el caché. La previa conserva su rotación por día de CDMX.
 export function claveMensajeDelDia(quiniela, ahora = new Date(), link = '') {
   return JSON.stringify([
-    1, fechaMensajeDelDia(ahora), quiniela.id, quiniela.nombre, quiniela.codigoAcceso, link,
+    2, fechaMensajeDelDia(ahora), Math.floor(ahora.getTime() / RENOVACION_NOTICIAS_MS),
+    quiniela.id, quiniela.nombre, quiniela.codigoAcceso, link,
     cierreToDate(quiniela.creada)?.getTime(), cierreToDate(quiniela.cierre)?.getTime(),
     !!quiniela.cerrada, !!quiniela.finalizada,
     (quiniela.partidos ?? []).map((p, i) => [p.local, p.visitante, p.hora, p.espnId, p.ligaId, !!quiniela.resultados?.[i]?.cancelado]),
@@ -154,11 +157,12 @@ const ENTRADAS = [
   'Antes de elegir el marcador',
 ]
 
-export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [], linkJugadores = '' } = {}) {
+export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [], noticias = [], linkJugadores = '' } = {}) {
   const plan = planMensajeDelDia(quiniela, ahora)
   if (plan.estado !== 'abierta') return plan
   const { partido, cierre, fecha } = plan
   const insight = construirInsight(plan, eventos, ahora)
+  const actualidad = seleccionarNoticiasEquipos(partido, noticias, { ahora, eventos })
   const fechaPartido = cierreToDate(partido.hora)
   const dato = insight?.dato ?? (fechaPartido
     ? `Este cruce está programado para el ${formatoFecha.format(fechaPartido)} a las ${formatoHora.format(fechaPartido)} (hora CDMX).`
@@ -175,6 +179,13 @@ export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [],
     '', avisoCierre, '',
     `👀 *${partido.local} vs. ${partido.visitante}*`, dato,
     '', `💡 ${insight?.lectura ?? 'Antes de decidir, comparen resultados recientes y revisen las bajas confirmadas. Un nombre conocido no cuenta toda la historia.'}`,
+    ...(actualidad.length ? [
+      '', '📰 *Noticias recientes, reportadas por ESPN*',
+      ...actualidad.flatMap(n => [
+        `• ${formatoFecha.format(new Date(n.publicada))}, ${formatoHora.format(new Date(n.publicada))} (CDMX): ${n.titulo}`,
+        n.url,
+      ]),
+    ] : []),
     '', `💬 ${insight?.pregunta ?? PREGUNTAS_CALENDARIO[plan.enfoque]}`,
     '', 'Si ya capturaron, compartan su lectura en el grupo. Si todavía no, aquí pueden registrar sus pronósticos:', enlace,
     ...(quiniela.codigoAcceso ? [`🔑 Código: ${quiniela.codigoAcceso}`] : []),
@@ -182,24 +193,30 @@ export function crearMensajeDelDia(quiniela, { ahora = new Date(), eventos = [],
       ? ['📊 Fuente: ESPN. Muestra de los últimos 90 días en esta competencia; no representa todos sus torneos.', ...fuentes.map(f => f.url)]
       : ['📋 Fuente: calendario de esta quiniela.']),
   ].join('\n')
-  return { estado: 'abierta', fecha, texto, fuentes, conDatos: !!insight, partido: `${partido.local} vs. ${partido.visitante}` }
+  return { estado: 'abierta', fecha, texto, fuentes, noticias: actualidad, conDatos: !!insight, partido: `${partido.local} vs. ${partido.visitante}` }
 }
 
 const cacheCalendarios = new Map()
 
-export async function obtenerMensajeDelDia(quiniela, { ahora = new Date(), linkJugadores = '', fetchImpl = fetch } = {}) {
+export async function obtenerMensajeDelDia(quiniela, { ahora = new Date(), linkJugadores = '', fetchImpl = fetch, refrescarNoticias = false } = {}) {
   const plan = planMensajeDelDia(quiniela, ahora)
   if (plan.estado !== 'abierta') return plan
-  let eventos = [], consultaFallida = false
-  if (esLigaESPN(plan.partido.ligaId)) {
+  let eventos = [], noticias = [], consultaFallida = false, noticiasFallidas = false
+  const noticiasConsultadas = esLigaESPN(plan.partido.ligaId)
+  if (noticiasConsultadas) {
     // Consultar meses anteriores a HOY, aunque el partido esté muy lejos.
     const referencia = { ...plan.partido, hora: ahora.toISOString() }
-    try {
-      eventos = await consultarCalendarioForma(referencia, (liga, mes) =>
-        cargarMesFormaEquipos(cacheCalendarios, liga, mes, fetchImpl))
-    } catch {
-      consultaFallida = true
-    }
+    const [forma, actualidad] = await Promise.allSettled([
+      consultarCalendarioForma(referencia, (liga, mes) => cargarMesFormaEquipos(cacheCalendarios, liga, mes, fetchImpl)),
+      consultarNoticiasESPN(plan.partido.ligaId, { ahora, fetchImpl, refrescar: refrescarNoticias }),
+    ])
+    if (forma.status === 'fulfilled') eventos = forma.value
+    else consultaFallida = true
+    if (actualidad.status === 'fulfilled') noticias = actualidad.value
+    else noticiasFallidas = true
   }
-  return { ...crearMensajeDelDia(quiniela, { ahora, eventos, linkJugadores }), consultaFallida }
+  return {
+    ...crearMensajeDelDia(quiniela, { ahora, eventos, noticias, linkJugadores }),
+    consultaFallida, noticiasFallidas, noticiasConsultadas,
+  }
 }

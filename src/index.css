@@ -10942,6 +10942,10 @@ button.admin-account-data-row {
 .admin-daily-message-date { flex: 0 0 auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--neutral-bg); color: var(--muted); font-family: var(--font-display); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .admin-daily-message-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; margin-bottom: 9px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .admin-daily-message-meta > span:first-child { color: var(--green-light); }
+.admin-daily-message-news-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 12px; }
+.admin-daily-message-news-status p { flex: 1 1 240px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.admin-daily-message-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--card-light); color: var(--text); font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer; }
+.admin-daily-message-refresh:hover { background: var(--card-hover); }
 .admin-daily-message-preview { width: 100%; margin: 0 0 12px; padding: 14px; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; background: rgba(6,12,24,0.55); color: var(--text); font-family: var(--font-sans); font-size: 12px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-daily-message-copy { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 14px; border: 1px solid var(--green); border-radius: var(--control-radius); background: var(--green); color: #07120A; font-family: var(--font-sans); font-size: 13px; font-weight: 800; cursor: pointer; transition: background .15s, border-color .15s; }
 .admin-daily-message-copy:hover { border-color: var(--green-light); background: var(--green-light); }
@@ -10955,6 +10959,7 @@ button.admin-account-data-row {
 .admin-daily-message-retry p { flex: 1 1 230px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .admin-daily-message-retry button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--card-light); color: var(--text); font-family: var(--font-sans); font-size: 12px; font-weight: 700; cursor: pointer; }
 .admin-daily-message-copy:focus-visible,
+.admin-daily-message-refresh:focus-visible,
 .admin-daily-message-preview:focus-visible,
 .admin-daily-message-retry button:focus-visible { outline: 2px solid var(--green-light); outline-offset: 3px; }
 @media (min-width: 960px) {
