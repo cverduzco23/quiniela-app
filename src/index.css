@@ -10923,6 +10923,51 @@ button.admin-account-data-row {
 
 }
 
+/* Compartir: receta Armonía completa desde móvil, independiente del shell. */
+.admin-daily-message {
+  min-width: 0;
+  grid-column: 1 / -1;
+  margin-bottom: 10px;
+  padding: 18px 16px;
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(30,41,59,0.92), rgba(15,24,40,0.95));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 12px 26px rgba(0,0,0,0.32);
+}
+.admin-daily-message-heading { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.admin-daily-message-heading > div { flex: 1 1 230px; min-width: 0; }
+.admin-daily-message-heading h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text-strong); font-family: var(--font-sans); font-size: 14px; font-weight: 700; line-height: 1.5; }
+.admin-daily-message-heading h3 svg { flex: 0 0 auto; color: var(--muted); }
+.admin-daily-message-heading p { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-daily-message-date { flex: 0 0 auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--neutral-bg); color: var(--muted); font-family: var(--font-display); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.admin-daily-message-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; margin-bottom: 9px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.admin-daily-message-meta > span:first-child { color: var(--green-light); }
+.admin-daily-message-preview { width: 100%; margin: 0 0 12px; padding: 14px; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; background: rgba(6,12,24,0.55); color: var(--text); font-family: var(--font-sans); font-size: 12px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-daily-message-copy { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 14px; border: 1px solid var(--green); border-radius: var(--control-radius); background: var(--green); color: #07120A; font-family: var(--font-sans); font-size: 13px; font-weight: 800; cursor: pointer; transition: background .15s, border-color .15s; }
+.admin-daily-message-copy:hover { border-color: var(--green-light); background: var(--green-light); }
+.admin-daily-message-copy.is-copied { border-color: rgba(34,197,94,.3); background: var(--green-bg); color: var(--green-light); }
+.admin-daily-message-note { margin-top: 9px; color: var(--muted); font-size: 11px; line-height: 1.6; text-align: center; }
+.admin-daily-message-note.is-error { color: #FCA5A5; }
+.admin-daily-message-state { padding: 22px 16px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: rgba(6,12,24,.55); }
+.admin-daily-message-state strong { color: var(--text); font-size: 13px; font-weight: 600; }
+.admin-daily-message-state p { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-daily-message-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--neutral-bg); }
+.admin-daily-message-retry p { flex: 1 1 230px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-daily-message-retry button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--card-light); color: var(--text); font-family: var(--font-sans); font-size: 12px; font-weight: 700; cursor: pointer; }
+.admin-daily-message-copy:focus-visible,
+.admin-daily-message-preview:focus-visible,
+.admin-daily-message-retry button:focus-visible { outline: 2px solid var(--green-light); outline-offset: 3px; }
+@media (min-width: 960px) {
+  .admin-daily-message { margin-bottom: 0; padding: 22px; border-radius: 12px; }
+  .admin-daily-message-preview { padding: 18px; font-size: 13px; }
+}
+@media (max-width: 959px) {
+  .admin-manage-tabs { max-width: 100%; overflow-x: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-daily-message-copy { transition: none; }
+}
+
 .admin-manage-leader-summary {
   display: flex;
   align-items: center;

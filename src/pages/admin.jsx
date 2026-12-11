@@ -27,6 +27,7 @@ import { FechaHoraPicker } from '../components/FechaHoraPicker'
 import { NotificationBell } from '../components/NotificationBell'
 import { HistorialResultados } from '../components/HistorialResultados'
 import { AnnouncementComposer } from '../components/AnnouncementComposer'
+import { MensajeDelDia } from '../components/MensajeDelDia'
 
 // UIDs con privilegios globales (ver/editar todas las quinielas).
 // Mantener sincronizado con `isSuperAdmin()` en firestore.rules.
@@ -7103,6 +7104,7 @@ export default function Admin() {
                       </div>
                     )
                   })()}
+                  <MensajeDelDia key={quinielaActual.id} quiniela={quinielaActual} linkJugadores={linkJugadores} />
                 </>
               )}
               </div>
