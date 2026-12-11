@@ -4565,7 +4565,6 @@ a:focus-visible {
   }
 }
 
-.timer-panel-desktop,
 .ranking-entry-confirmed {
   display: flex;
   align-items: center;
@@ -4593,6 +4592,7 @@ a:focus-visible {
   color: var(--green-light);
 }
 
+.timer-panel-desktop,
 .ranking-entry-copy-desktop {
   display: none;
 }
