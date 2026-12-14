@@ -31,6 +31,33 @@ describe('reconciliación de finales', () => {
     const q = { finalizada: true, partidos: [p, p, { ...p, hora: '2026-10-01' }], resultados: { 0: anterior, 1: { ...anterior, fuente: 'manual' }, 2: anterior } }
     expect(indicesParaReconciliar(q, ahora)).toEqual([0])
   })
+  it('final Liga MX: corrige el 1-0 de los 90 minutos al 2-1 tras prórroga, sin sumar el 4-5 de penales', () => {
+    const d = { header: { id: '401938872', competitions: [{
+      status: { type: { state: 'post', completed: true, name: 'STATUS_FINAL_PEN' } },
+      competitors: [
+        { homeAway: 'home', score: '2', shootoutScore: 4, linescores: [{ displayValue: '0' }, { displayValue: '1' }, { displayValue: '0' }, { displayValue: '1' }, { displayValue: '4' }] },
+        { homeAway: 'away', score: '1', shootoutScore: 5, linescores: [{ displayValue: '0' }, { displayValue: '0' }, { displayValue: '0' }, { displayValue: '1' }, { displayValue: '5' }] },
+      ],
+    }] } }
+    const final = marcadorFinalSummary(d, '401938872')
+    expect(final).toEqual({ local: '2', visitante: '1', resultado: 'home' })
+    const guardado = { local: '1', visitante: '0', resultado: 'home', fuente: 'espn' }
+    expect(decidirReconciliacion(guardado, final, null, ahora)).toBe('confirmar')
+    expect(decidirReconciliacion(guardado, final, {
+      espnId: '401938872', anterior: guardado, propuesto: final, primeraVez: new Date(ahora - 120000).toISOString(),
+    }, ahora)).toBe('corregir')
+    d.header.competitions[0].status.type.name = 'STATUS_FINAL_AET'
+    expect(marcadorFinalSummary(d, '401938872')).toEqual(final)
+  })
+  it('no toma el final de los 90 minutos o de la prórroga como final mientras el juego continúa', () => {
+    for (const name of ['STATUS_END_OF_REGULATION', 'STATUS_END_OF_EXTRATIME', 'STATUS_SHOOTOUT', 'STATUS_FINAL_ABANDONED', 'STATUS_SUSPENDED']) {
+      const d = { header: { id: '1', competitions: [{
+        status: { type: { state: 'post', completed: true, name } },
+        competitors: [{ homeAway: 'home', score: '1' }, { homeAway: 'away', score: '0' }],
+      }] } }
+      expect(marcadorFinalSummary(d, '1')).toBeNull()
+    }
+  })
   it('audita altas, correcciones y borrados, pero no cambios solo de metadatos', () => {
     expect(cambiosResultados({ 0: anterior }, { 0: { ...anterior, verificadoEn: 'hoy' } })).toEqual([])
     expect(cambiosResultados({ 0: anterior }, { 0: oficial })).toEqual([{ indice: '0', anterior, nuevo: oficial }])

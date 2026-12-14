@@ -18,7 +18,10 @@ export function marcadorFinalSummary(d, espnId) {
   const c = d.header.competitions?.[0]
   const t = c?.status?.type
   // No convertir suspensiones, cancelaciones ni resultados provisionales.
-  if (t?.state !== 'post' || t.completed !== true || t.name !== 'STATUS_FULL_TIME') return null
+  // ESPN cambia el estado al terminar la prórroga o la tanda. Si solo se
+  // acepta FULL_TIME, un marcador provisional al minuto 90 queda congelado.
+  const estadosFinales = ['STATUS_FULL_TIME', 'STATUS_FINAL_AET', 'STATUS_FINAL_PEN']
+  if (t?.state !== 'post' || t.completed !== true || !estadosFinales.includes(t.name)) return null
   const home = c.competitors?.find(x => x.homeAway === 'home')
   const away = c.competitors?.find(x => x.homeAway === 'away')
   return normalizarMarcador({ local: home?.score, visitante: away?.score })
