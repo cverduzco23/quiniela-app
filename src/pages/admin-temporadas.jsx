@@ -8,16 +8,68 @@ import { useDialog } from '../components/Dialogs'
 import { MarcoSorteo } from '../components/SorteoLiguilla'
 import { PorcentajeTemporadaInput, RepartoTemporada, validarPorcentajeTemporada } from '../components/TemporadaCampos'
 import { formatearMXN } from '../utils/premios'
+import { SvgIcon } from '../components/RankingTable'
 
 const cerrarTemporadaFn = httpsCallable(functions, 'cerrarTemporada')
 const eliminarTemporadaFn = httpsCallable(functions, 'eliminarTemporadaVacia')
 
+// Reutiliza los colores de estado de las tarjetas de quiniela del panel.
 function estadoTemporada(t) {
-  if (t.cerradaEn) return { texto: 'Cerrada', clase: 'is-out' }
+  if (t.cerradaEn) return { texto: 'Cerrada', clase: 'finalizada' }
   const jugadas = t.jornadasJugadas ?? 0
   const total = t.totalQuinielas ?? 0
-  if (total > 0 && jugadas === total) return { texto: 'Lista para cerrar', clase: 'is-winner' }
-  return { texto: 'En curso', clase: '' }
+  if (total > 0 && jugadas === total) return { texto: 'Lista para cerrar', clase: 'jugandose' }
+  return { texto: 'En curso', clase: 'abierta' }
+}
+
+function EstadoTemporada({ temporada }) {
+  const estado = estadoTemporada(temporada)
+  return (
+    <span className={`admin-q-status admin-q-status--${estado.clase}`}>
+      <span className="admin-q-status-dot" />
+      {estado.texto}
+    </span>
+  )
+}
+
+function TarjetaTemporada({ temporada }) {
+  const cerrada = Boolean(temporada.cerradaEn)
+  const fondo = temporada.fondoTemporada ?? 0
+  return (
+    <div className={`admin-q-card${cerrada ? ' admin-q-card--finalizada' : ''}`}>
+      <div className="admin-q-card-main">
+        <div className="admin-q-card-head">
+          <p className="admin-q-card-title">{temporada.nombre}</p>
+          <EstadoTemporada temporada={temporada} />
+        </div>
+        <div className="admin-q-metrics">
+          {fondo > 0 && (
+            <div className="admin-q-prize">
+              <span className="admin-q-prize-label">Fondo</span>
+              <span className="admin-q-prize-value">{formatearMXN(fondo)}</span>
+            </div>
+          )}
+          <div className="admin-q-stat">
+            <span className="admin-q-stat-value">{temporada.jornadasJugadas ?? 0}/{temporada.totalQuinielas ?? 0}</span>
+            <span className="admin-q-stat-label">jornadas</span>
+          </div>
+          <div className="admin-q-stat">
+            <span className="admin-q-stat-value">{(temporada.tabla ?? []).length}</span>
+            <span className="admin-q-stat-label">jugadores</span>
+          </div>
+        </div>
+      </div>
+      <div className="admin-q-card-footer">
+        <Link to={`/temporada/${temporada.id}`} className="admin-q-ranking-action" aria-label={`Ver tabla de ${temporada.nombre}`}>
+          <SvgIcon name="trophy" size={14} />
+          Tabla
+        </Link>
+        <Link to={`?id=${temporada.id}`} className={`admin-q-action${cerrada ? ' admin-q-action--secondary' : ''}`} aria-label={`Gestionar ${temporada.nombre}`}>
+          Gestionar
+        </Link>
+      </div>
+    </div>
+  )
 }
 
 // La temporada solo se puede cerrar cuando todas sus jornadas terminaron;
@@ -46,8 +98,9 @@ function DetalleTemporada({ temporada, ocupado, ejecutar }) {
     <>
       <header className="sorteo-header sorteo-header-actions">
         <div>
-          <p>Temporada · {estadoTemporada(temporada).texto}</p>
+          <p>Temporada</p>
           <h1>{temporada.nombre}</h1>
+          <EstadoTemporada temporada={temporada} />
         </div>
         <Link className="sorteo-button" to={`/temporada/${temporada.id}`}>Ver tabla general</Link>
       </header>
@@ -57,7 +110,7 @@ function DetalleTemporada({ temporada, ocupado, ejecutar }) {
           <div><span>Jornadas</span><strong>{temporada.jornadasJugadas ?? 0}/{total}</strong></div>
           <div><span>Jugadores</span><strong>{tabla.length}</strong></div>
           <div><span>Fondo de temporada</span><strong>{formatearMXN(temporada.fondoTemporada ?? 0)}</strong></div>
-          <div><span>Líder</span><strong>{lider ? `${lider.nombre} · ${lider.puntos} pts` : '—'}</strong></div>
+          <div className="is-leader"><span>Líder</span><strong>{lider?.nombre ?? '—'}</strong>{lider && <small>{lider.puntos} pts</small>}</div>
         </div>
       </section>
 
@@ -199,28 +252,13 @@ export default function AdminTemporadas() {
                     <h1>Temporadas</h1>
                   </div>
                 </header>
-                <section className="sorteo-card">
-                  <h2>Mis temporadas</h2>
-                  {avisoLectura || (!temporadas ? <p className="sorteo-muted" role="status">Consultando temporadas…</p>
+                {avisoLectura ? <section className="sorteo-card">{avisoLectura}</section>
+                  : !temporadas ? <p className="sorteo-muted" role="status">Consultando temporadas…</p>
                     : temporadas.length ? (
-                    <ul className="sorteo-list">
-                      {temporadas.map(item => {
-                        const estado = estadoTemporada(item)
-                        return (
-                          <li key={item.id}>
-                            <Link to={`?id=${item.id}`}>
-                              <strong>{item.nombre}</strong>
-                              <span>
-                                <span className={`sorteo-status ${estado.clase}`}>{estado.texto}</span>
-                                {' '}{item.jornadasJugadas ?? 0}/{item.totalQuinielas ?? 0} jornadas →
-                              </span>
-                            </Link>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  ) : <p className="sorteo-muted">Todavía no tienes temporadas. Se crean al crear una quiniela.</p>)}
-                </section>
+                      <div className="temporada-admin-list">
+                        {temporadas.map(item => <TarjetaTemporada key={item.id} temporada={item} />)}
+                      </div>
+                    ) : <p className="sorteo-card sorteo-muted">Todavía no tienes temporadas. Se crean al crear una quiniela.</p>}
               </>
             ) : temporada ? (
               <DetalleTemporada key={`${temporada.id}:${temporada.nombre}:${temporada.porcentajeTemporada ?? 0}`}
