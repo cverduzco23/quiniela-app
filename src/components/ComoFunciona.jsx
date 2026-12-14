@@ -83,6 +83,7 @@ export function ComoFunciona({ onClose }) {
           <ul style={list}>
             <li style={li}><span style={strong}>1 punto</span> por acertar el resultado: local, empate o visitante.</li>
             <li style={li}><span style={strong}>+2 puntos extra</span> si además aciertas el marcador exacto. Máximo <span style={strong}>3 puntos por partido</span>.</li>
+            <li style={li}>El resultado se toma del marcador al final del partido (incluye tiempo extra si lo hay). <strong style={strong}>No cuentan los goles de tanda de penales.</strong></li>
             <li style={li}>Los partidos <span style={strong}>cancelados</span> no cuentan para nadie.</li>
             <li style={li}>Gana quien acumule más puntos. Si hay empate, comparten posición y, si aplica, premio.</li>
           </ul>

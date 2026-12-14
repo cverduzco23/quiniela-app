@@ -472,6 +472,9 @@ function HowItWorks() {
             </div>
           ))}
         </div>
+        <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.6, textAlign: 'center', maxWidth: 640, margin: '24px auto 0' }}>
+          El resultado se toma del marcador al final del partido (incluye tiempo extra si lo hay). <strong style={{ color: 'var(--text)' }}>No cuentan los goles de tanda de penales.</strong>
+        </p>
       </div>
     </section>
   )
