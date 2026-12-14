@@ -43,7 +43,10 @@ export function AdminCustomSelect({ id, value, onChange, opciones, disabled = fa
 
   return (
     <div className={`admin-custom-select${visible ? ' is-open' : ''}`} ref={rootRef}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setAbierto(false) }}>
+      // Safari no enfoca los botones al tocarlos: el foco sale "a ninguna parte"
+      // (relatedTarget null) justo antes del clic y cerrar aquí perdería la
+      // opción tocada. Los toques fuera del menú ya los cierra `cerrarFuera`.
+      onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setAbierto(false) }}>
       <button id={id} ref={triggerRef} type="button" disabled={disabled}
         className={`admin-custom-select-trigger${!seleccionado ? ' is-placeholder' : ''}`}
         aria-haspopup="listbox" aria-expanded={visible} aria-controls={`${id}-options`}
