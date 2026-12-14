@@ -1312,6 +1312,159 @@ function drawOracleImage(ctx, datos, assets = {}) {
   drawFooter(ctx, quiniela, 'purple', height)
 }
 
+const SEASON_TOP = 10
+const SEASON_TABLE_Y = 330
+const SEASON_HEADER_H = 54
+const SEASON_ROW_H = 78
+const SEASON_OVERFLOW_H = 40
+
+function drawSeasonFooter(ctx) {
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.font = '600 17px Inter'
+  ctx.fillStyle = COLORS.muted
+  ctx.fillText('Tabla completa en', PAD, H - 96)
+  ctx.font = '800 22px Inter'
+  ctx.fillStyle = COLORS.greenLight
+  ctx.fillText('quinielapp.fun', PAD, H - 68)
+
+  drawBrandMark(ctx, W - PAD - 138, H - 96, 28)
+  ctx.font = '900 17px Inter'
+  ctx.fillStyle = COLORS.strong
+  ctx.fillText('Quiniel', W - PAD - 100, H - 82)
+  ctx.fillStyle = COLORS.green
+  ctx.fillText('App', W - PAD - 100 + ctx.measureText('Quiniel').width, H - 82)
+}
+
+function seasonPositionColor(pos) {
+  if (pos === 1) return COLORS.yellow
+  if (pos === 2) return '#E5E7EB'
+  if (pos === 3) return '#F0A868'
+  return COLORS.dim
+}
+
+function drawSeasonImage(ctx, datos) {
+  const { nombre = 'Temporada', filas = [], jornadasJugadas = 0, totalJornadas = 0, terminada = false } = datos
+  drawBackground(ctx, 'gold')
+  drawBrand(ctx, PAD, 60, 46)
+
+  // Estado de la temporada en la esquina superior derecha.
+  const estado = terminada ? 'TEMPORADA TERMINADA' : 'TEMPORADA EN CURSO'
+  ctx.font = '900 14px Inter'
+  const estadoW = ctx.measureText(estado).width + 40
+  fillRound(ctx, W - PAD - estadoW, 63, estadoW, 40, 999,
+    terminada ? 'rgba(250,204,21,0.14)' : 'rgba(34,197,94,0.14)',
+    terminada ? 'rgba(250,204,21,0.45)' : 'rgba(34,197,94,0.45)')
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = terminada ? COLORS.yellowLight : COLORS.greenLight
+  ctx.fillText(estado, W - PAD - estadoW / 2, 84)
+
+  ctx.font = '900 15px Inter'
+  ctx.fillStyle = COLORS.yellowLight
+  drawCenteredTrackedText(ctx, 'TABLA GENERAL', W / 2, 168, 3)
+  const titleW = W - PAD * 2
+  const titleSize = fitFont(ctx, nombre, { weight: 700, size: 72, min: 36, family: 'Rajdhani', maxWidth: titleW })
+  ctx.font = `700 ${titleSize}px Rajdhani`
+  ctx.fillStyle = COLORS.strong
+  ctx.textAlign = 'center'
+  ctx.fillText(truncate(ctx, nombre, titleW), W / 2, 228)
+  ctx.font = '600 19px Inter'
+  ctx.fillStyle = COLORS.muted
+  const jornadasTxt = `${jornadasJugadas} de ${totalJornadas} jornada${totalJornadas === 1 ? '' : 's'}`
+  ctx.fillText(`${jornadasTxt}  ·  ${filas.length} jugador${filas.length === 1 ? '' : 'es'}`, W / 2, 282)
+
+  const x = PAD
+  const w = W - PAD * 2
+  const shown = filas.slice(0, SEASON_TOP)
+  const hidden = filas.length - shown.length
+  const contentH = shown.length === 0 ? 120 : shown.length * SEASON_ROW_H + (hidden > 0 ? SEASON_OVERFLOW_H : 0)
+  const h = SEASON_HEADER_H + contentH
+  const y = SEASON_TABLE_Y
+  fillRound(ctx, x, y, w, h, 18, 'rgba(19,28,46,0.94)', COLORS.border2)
+
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.font = '900 13px Inter'
+  ctx.fillStyle = COLORS.dim
+  ctx.fillText(`TOP ${Math.min(SEASON_TOP, Math.max(filas.length, 1))}`, x + 28, y + SEASON_HEADER_H / 2 + 1)
+  ctx.textAlign = 'right'
+  ctx.fillText('PTS', x + w - 28, y + SEASON_HEADER_H / 2 + 1)
+
+  if (shown.length === 0) {
+    ctx.textAlign = 'center'
+    ctx.font = '600 19px Inter'
+    ctx.fillStyle = COLORS.muted
+    ctx.fillText('La tabla aparecerá al terminar la primera jornada', W / 2, y + SEASON_HEADER_H + 60)
+  }
+
+  let rowY = y + SEASON_HEADER_H
+  shown.forEach(fila => {
+    const pos = Number(fila.pos) || 0
+    const lider = pos === 1
+    if (lider) {
+      const g = ctx.createLinearGradient(x, rowY, x + w, rowY)
+      g.addColorStop(0, 'rgba(250,204,21,0.16)')
+      g.addColorStop(1, 'rgba(250,204,21,0.02)')
+      ctx.fillStyle = g
+      ctx.fillRect(x + 1, rowY, w - 2, SEASON_ROW_H)
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(x + 24, rowY)
+    ctx.lineTo(x + w - 24, rowY)
+    ctx.stroke()
+
+    const cy = rowY + SEASON_ROW_H / 2
+    ctx.textAlign = 'center'
+    ctx.font = '700 30px Rajdhani'
+    ctx.fillStyle = seasonPositionColor(pos)
+    ctx.fillText(String(pos), x + 54, cy + 1)
+
+    // Puntos y premio a la derecha; el nombre ocupa lo que sobra.
+    ctx.textAlign = 'right'
+    ctx.font = '700 38px Rajdhani'
+    ctx.fillStyle = lider ? COLORS.yellow : COLORS.strong
+    const puntosTxt = String(fila.puntos ?? 0)
+    ctx.fillText(puntosTxt, x + w - 28, cy + 1)
+    let rightEdge = x + w - 28 - ctx.measureText(puntosTxt).width - 22
+    const premio = Number(fila.premio) || 0
+    if (premio > 0) {
+      const premioTxt = formatearMXN(premio)
+      ctx.font = '800 16px Inter'
+      const pillW = ctx.measureText(premioTxt).width + 26
+      fillRound(ctx, rightEdge - pillW, cy - 17, pillW, 34, 999, 'rgba(250,204,21,0.16)', 'rgba(250,204,21,0.45)')
+      ctx.textAlign = 'center'
+      ctx.fillStyle = COLORS.yellowLight
+      ctx.fillText(premioTxt, rightEdge - pillW / 2, cy + 1)
+      rightEdge -= pillW + 18
+    }
+
+    const nameX = x + 96
+    const nameW = rightEdge - nameX
+    ctx.textAlign = 'left'
+    ctx.font = `${lider ? 800 : 650} 25px Inter`
+    ctx.fillStyle = lider ? COLORS.strong : '#E5E7EB'
+    ctx.fillText(truncate(ctx, fila.nombre, nameW), nameX, cy - 12)
+    ctx.font = '600 15px Inter'
+    ctx.fillStyle = COLORS.muted
+    const aciertos = Number(fila.aciertos) || 0
+    const exactos = Number(fila.exactos) || 0
+    const detalle = `${aciertos} acierto${aciertos === 1 ? '' : 's'}  ·  ${exactos} exacto${exactos === 1 ? '' : 's'}  ·  ${fila.jornadas ?? 0}/${jornadasJugadas} jornadas`
+    ctx.fillText(truncate(ctx, detalle, nameW), nameX, cy + 17)
+    rowY += SEASON_ROW_H
+  })
+  if (hidden > 0) {
+    ctx.textAlign = 'center'
+    ctx.font = '800 15px Inter'
+    ctx.fillStyle = COLORS.dim
+    ctx.fillText(`y ${hidden} jugador${hidden === 1 ? '' : 'es'} más`, W / 2, rowY + SEASON_OVERFLOW_H / 2 + 1)
+  }
+
+  drawSeasonFooter(ctx)
+}
+
 function formatMatchTime(value) {
   const d = cierreToDate(value)
   if (!d) return 'Por definirse'
@@ -1388,4 +1541,17 @@ export async function compartirOraculo(datos) {
   const blob = await generarImagenOraculo(datos)
   const name = slug(datos.quiniela?.nombre)
   return shareBlob(blob, `quiniela-oraculo-${name}.png`, `quiniela-oraculo-${name}`)
+}
+
+export async function generarImagenTemporada(datos) {
+  await waitFonts()
+  const { canvas, ctx } = setupCanvas()
+  drawSeasonImage(ctx, datos)
+  return blobFromCanvas(canvas)
+}
+
+export async function compartirTablaTemporada(datos) {
+  const blob = await generarImagenTemporada(datos)
+  const name = slug(datos.nombre)
+  return shareBlob(blob, `temporada-${name}.png`, `temporada-${name}`)
 }
