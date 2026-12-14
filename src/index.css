@@ -20712,6 +20712,8 @@ button.admin-account-data-row {
 .sorteo-admin-access {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -21081,4 +21083,48 @@ button.admin-account-data-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
   }
+}
+
+.temporada-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px;
+}
+
+.temporada-admin-stats > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.temporada-admin-stats strong {
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.temporada-admin-list {
+  display: grid;
+  gap: 2px;
+}
+
+.temporada-admin-stats .is-leader strong {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.temporada-admin-stats .is-leader small {
+  color: var(--yellow);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.sorteo-header .admin-q-status {
+  justify-self: start;
+  width: fit-content;
+  margin-top: 10px;
 }
