@@ -12,6 +12,8 @@ import { AdminCustomSelect } from '../components/AdminCustomSelect'
 import { miIdentidadEnQuiniela } from '../utils/misQuinielas'
 import { calcularPremioAcumulado, REPARTO_PREMIO_TEMPORADA } from '../../functions/premioAcumuladoTemporada.js'
 import { normalizarNombre } from '../utils/nombres'
+import { compartirTablaTemporada } from '../utils/shareRanking'
+import { useDialog } from '../components/Dialogs'
 
 function claveNombre(nombre) {
   return String(nombre ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-MX')
@@ -486,6 +488,9 @@ export default function Temporada() {
   const [estadisticasLegacy, setEstadisticasLegacy] = useState(null)
   const [expandidos, setExpandidos] = useState(new Set())
   const [montados, setMontados] = useState(new Set())
+  const [compartiendo, setCompartiendo] = useState(false)
+  const [feedbackShare, setFeedbackShare] = useState('')
+  const { alerta } = useDialog()
 
   const [identidad, setIdentidad] = useState(null)
   const nombreRecordado = useMemo(() => {
@@ -605,11 +610,30 @@ export default function Temporada() {
   const dineroRepartido = destacados?.dineroRepartido?.valor ?? 0
   const temporadaTerminada = Boolean(temporada.cerradaEn)
   const compartirTemporada = async () => {
-    const datos = { title: temporada.nombre, text: `Tabla general de ${temporada.nombre}`, url: window.location.href }
+    if (compartiendo) return
+    setCompartiendo(true)
+    setFeedbackShare('')
     try {
-      if (navigator.share) await navigator.share(datos)
-      else await navigator.clipboard.writeText(window.location.href)
-    } catch { /* La persona canceló el diálogo o el portapapeles no está disponible. */ }
+      const res = await compartirTablaTemporada({
+        nombre: temporada.nombre,
+        jornadasJugadas,
+        totalJornadas: totalQuinielas,
+        terminada: temporadaTerminada,
+        filas: tabla.map((j, i) => ({
+          ...j,
+          pos: posicionesFinales[i],
+          premio: temporadaTerminada ? premiosPorJugador[i] : 0,
+        })),
+      })
+      if (res?.copiado) setFeedbackShare('Imagen copiada. Pégala donde quieras.')
+      else if (res?.descargado) setFeedbackShare('Imagen descargada. Compártela donde quieras.')
+      if (res?.copiado || res?.descargado) setTimeout(() => setFeedbackShare(''), 4000)
+    } catch (err) {
+      console.error('Error compartiendo temporada:', err)
+      alerta('No se pudo generar la imagen. Intenta de nuevo.')
+    } finally {
+      setCompartiendo(false)
+    }
   }
 
   return (
@@ -651,7 +675,7 @@ export default function Temporada() {
             <a href="/" className="ranking-brand-link" aria-label="QuinielApp Temporada">
               <BrandMark size={22} /><span className="ranking-brand-name">Quiniel<span style={{ color: 'var(--green)' }}>App</span></span><span className="ranking-brand-dot" aria-hidden="true" /><span className="ranking-brand-label">Temporada</span>
             </a>
-            <button type="button" className="temporada-share-button" onClick={compartirTemporada}><SvgIcon name="share" size={14} /> Compartir tabla</button>
+            <button type="button" className="temporada-share-button" onClick={compartirTemporada} disabled={compartiendo}><SvgIcon name="share" size={14} /> {compartiendo ? 'Generando...' : 'Compartir tabla'}</button>
           </div>
           <div className={`temporada-cover-grid${lideres.length ? '' : ' has-no-leader'}`}>
             <div className="temporada-cover-copy">
@@ -761,6 +785,27 @@ export default function Temporada() {
         <p style={{ fontSize: 11, color: 'var(--muted-soft)', marginTop: 10, textAlign: 'center' }}>
           La tabla suma los puntos y premios de las jornadas finalizadas.
         </p>
+        {tabla.length > 0 && (
+          <div className="ranking-share-action-wrap">
+            <button
+              type="button"
+              className="ranking-share-action"
+              onClick={compartirTemporada}
+              disabled={compartiendo}
+              aria-label="Compartir tabla"
+            >
+              <span className="ranking-share-action-icon" aria-hidden="true">
+                <SvgIcon name="share" size={13} />
+              </span>
+              <span>{compartiendo ? 'Generando...' : 'Compartir tabla'}</span>
+            </button>
+            {(compartiendo || feedbackShare) && (
+              <p className="ranking-share-status" role="status">
+                {compartiendo ? 'Generando imagen para compartir...' : feedbackShare}
+              </p>
+            )}
+          </div>
+        )}
         <header className="temporada-section-title">
           <h2>Momentos destacados</h2>
         </header>
