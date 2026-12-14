@@ -8,6 +8,7 @@ import ResumenPartidoPage from './pages/resumen-partido'
 import Temporada from './pages/temporada'
 import Admin from './pages/admin'
 import AdminSorteos from './pages/admin-sorteos'
+import AdminTemporadas from './pages/admin-temporadas'
 import SorteoLiguilla from './pages/sorteo-liguilla'
 import Donar from './pages/donar'
 import { Privacidad, Terminos } from './pages/legal'
@@ -82,6 +83,7 @@ function App() {
           <Route path="/temporada/:id" element={<Temporada />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/admin/sorteos" element={<AdminSorteos />} />
+          <Route path="/admin/temporadas" element={<AdminTemporadas />} />
           <Route path="/sorteo/:id" element={<SorteoLiguilla />} />
           <Route path="/donar" element={<Donar />} />
           <Route path="/privacidad" element={<Privacidad />} />
